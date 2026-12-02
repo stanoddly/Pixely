@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Pixely.ShaderCommon;
 
 namespace Pixely.SdlangCompiler.Tests;
@@ -177,6 +178,82 @@ public class SdlangCompilerTests
                                                                       return shade(input);
                                                                   }
                                                                   """;
+
+    // vertexMain returns the struct a helper also returns, so the struct is stage output and keeps its @location.
+    private const string VertexShaderReturningHelperStruct = """
+                                                              struct VertexInput {
+                                                                  float3 position : POSITION;
+                                                                  float4 color : COLOR0;
+                                                              };
+
+                                                              struct VertexToFragment {
+                                                                  float4 position : SV_Position;
+                                                                  float4 color : TEXCOORD0;
+                                                              };
+
+                                                              VertexToFragment toFragment(float3 position, float4 color) {
+                                                                  VertexToFragment output;
+                                                                  output.position = float4(position, 1.0);
+                                                                  output.color = color;
+                                                                  return output;
+                                                              }
+
+                                                              [shader("vertex")]
+                                                              VertexToFragment vertexMain(VertexInput input) {
+                                                                  return toFragment(input.position, input.color);
+                                                              }
+
+                                                              [shader("fragment")]
+                                                              float4 fragmentMain(VertexToFragment input) : SV_Target {
+                                                                  return input.color;
+                                                              }
+                                                              """;
+
+    // Slang keeps @location on Targets for the helper and turns both of its SV_Target semantics into @location(0).
+    private const string FragmentShaderCopyingTargetsFromHelper = """
+                                                              struct VertexInput {
+                                                                  float3 position : POSITION;
+                                                              };
+
+                                                              struct VertexToFragment {
+                                                                  float4 position : SV_Position;
+                                                              };
+
+                                                              struct Targets {
+                                                                  float4 color : SV_Target0;
+                                                                  float depth : SV_Target1;
+                                                              };
+
+                                                              struct TargetsWithDepth {
+                                                                  float4 color : SV_Target0;
+                                                                  float depth : SV_Target1;
+                                                                  float fragmentDepth : SV_Depth;
+                                                              };
+
+                                                              Targets targetsOf(float4 color, float depth) {
+                                                                  Targets targets;
+                                                                  targets.color = color;
+                                                                  targets.depth = depth;
+                                                                  return targets;
+                                                              }
+
+                                                              [shader("vertex")]
+                                                              VertexToFragment vertexMain(VertexInput input) {
+                                                                  VertexToFragment output;
+                                                                  output.position = float4(input.position, 1.0);
+                                                                  return output;
+                                                              }
+
+                                                              [shader("fragment")]
+                                                              TargetsWithDepth fragmentMain(VertexToFragment input) {
+                                                                  Targets inner = targetsOf(float4(1.0, 0.0, 0.0, 1.0), input.position.z);
+                                                                  TargetsWithDepth targets;
+                                                                  targets.color = inner.color;
+                                                                  targets.depth = inner.depth;
+                                                                  targets.fragmentDepth = input.position.z;
+                                                                  return targets;
+                                                              }
+                                                              """;
 
     private const string ValidFragmentShaderWithBindings = """
                                                            struct FragmentInput {
@@ -1129,6 +1206,36 @@ public class SdlangCompilerTests
         List<string> interpolated = wgsl.Split('\n').Where(line => line.Contains("@interpolate", StringComparison.Ordinal)).ToList();
 
         Assert.That(interpolated, Is.Not.Empty.And.All.Contain("@location("));
+    }
+
+    [Test]
+    public void CompileShader_TargetsStructReturnedByHelper_KeepsLocationOnlyOnStageOutputInWgsl()
+    {
+        string shaderPath = CreateTemporaryShaderFile(FragmentShaderCopyingTargetsFromHelper);
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+        compiler.Compile([shaderPath], force: true);
+
+        string wgsl = ReadGeneratedWgsl(shaderPath, "fragment");
+
+        List<string> locations = Regex.Matches(wgsl, @"@location\(\d+\)").Select(location => location.Value).ToList();
+
+        Assert.That(locations, Is.EquivalentTo(new[] { "@location(0)", "@location(1)" }));
+    }
+
+    [Test]
+    public void CompileShader_VertexOutputStructReturnedByHelper_KeepsLocationOnStageInputAndOutputInWgsl()
+    {
+        string shaderPath = CreateTemporaryShaderFile(VertexShaderReturningHelperStruct);
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+        compiler.Compile([shaderPath], force: true);
+
+        string wgsl = ReadGeneratedWgsl(shaderPath, "vertex");
+
+        List<string> locations = Regex.Matches(wgsl, @"@location\(\d+\)").Select(location => location.Value).ToList();
+
+        Assert.That(locations, Is.EquivalentTo(new[] { "@location(0)", "@location(0)", "@location(1)" }));
     }
 
     private string ReadGeneratedWgsl(string shaderPath, string? stage)

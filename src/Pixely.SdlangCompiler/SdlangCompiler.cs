@@ -208,7 +208,7 @@ public class SdlangCompiler
     };
 
     // Bump whenever a rewrite of the slangc output changes, such as the Metal buffer or WGSL rewrites, so cached outputs are rewritten.
-    private const int OutputRewriteVersion = 1;
+    private const int OutputRewriteVersion = 2;
 
     // Part of every source hash, so outputs that other options or an older output rewrite produced are compiled again.
     private static readonly byte[] CompilerConfigurationHash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",
@@ -281,7 +281,9 @@ public class SdlangCompiler
         else if (format == ShaderFormatDto.Wgsl)
         {
             NormalizeWebGpuBindings(outputFile, reflection!.Stage, reflection.Bindings);
-            File.WriteAllText(outputFile.FullName, RemoveWebGpuInterpolationWithoutLocation(File.ReadAllText(outputFile.FullName)));
+            // The location removal runs first, so a member that loses its @location also loses its @interpolate.
+            string wgsl = RemoveWebGpuLocationOutsideStageInterface(File.ReadAllText(outputFile.FullName));
+            File.WriteAllText(outputFile.FullName, RemoveWebGpuInterpolationWithoutLocation(wgsl));
         }
 
         return new ShaderInstanceDto(format, outputFile.Name, entryPoint);
@@ -982,6 +984,36 @@ public class SdlangCompiler
         }
 
         throw new ShaderBindingValidationException($"WGSL declares '{name}' in the {stage} shader as var{addressSpace} : {type}, which is not a resource the WebGPU binding rewrite knows.");
+    }
+
+    // A struct declaration and its members. WGSL struct members hold no braces.
+    private static readonly Regex WebGpuStructPattern = new(@"\bstruct\s+(?<name>\w+)\s*\{[^{}]*\}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // An entry point's attributes and signature, up to its body.
+    private static readonly Regex WebGpuEntryPointSignaturePattern = new(@"@(?:vertex|fragment|compute)\b(?<signature>[^{]*)\{", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // The type of a parameter or of the return value, after its attributes. A WGSL entry point takes and returns a struct
+    // only directly, never nested in another struct or an array.
+    private static readonly Regex WebGpuSignatureTypePattern = new(
+        @"(?::|->)\s*(?:@\w+\b(?:\([^()]*\))?\s*)*(?<type>\w+)",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex WebGpuLocationPattern = new(@"@location\([^()]*\)\s*", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // Slang keeps @location on the SV_Target members of a struct that only a helper function returns, and there it turns
+    // each SV_TargetN into @location(0). WGSL requires the locations of one struct to differ, so WebGPU rejects the whole
+    // module. Only a struct an entry point takes or returns is stage input or output, so the others lose
+    // their @location, which means nothing there.
+    internal static string RemoveWebGpuLocationOutsideStageInterface(string wgsl)
+    {
+        HashSet<string> stageInterfaceTypes = WebGpuEntryPointSignaturePattern.Matches(wgsl)
+            .SelectMany(entryPoint => WebGpuSignatureTypePattern.Matches(entryPoint.Groups["signature"].Value))
+            .Select(type => type.Groups["type"].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        return WebGpuStructPattern.Replace(
+            wgsl,
+            match => stageInterfaceTypes.Contains(match.Groups["name"].Value) ? match.Value : WebGpuLocationPattern.Replace(match.Value, ""));
     }
 
     // The attributes of a struct member or function parameter: a run of attributes followed by its name and a colon.
