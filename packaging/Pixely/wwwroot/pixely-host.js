@@ -1,4 +1,5 @@
-// The page side of Pixely.App.BrowserHost: the WebGPU device SDL adopts, the requestAnimationFrame loop, and the exception that ended the app.
+// The page side of Pixely.App.BrowserHost: the WebGPU device SDL adopts and its errors, the requestAnimationFrame loop, and the exception
+// that ended the app.
 
 let deviceLoss = null;
 let exitException = null;
@@ -60,7 +61,13 @@ export async function createGpuDevice() {
         deviceLoss.reason = info.reason;
         console.error(deviceLoss.message);
     });
-    device.addEventListener('uncapturederror', event => console.error('WebGPU error', event.error?.message ?? event.error));
+    // A validation error does not stop the app, but the failed draw can leave nothing drawn, and a phone has no console to read. So the
+    // pixelygpuerror event lets a page show the message, which the default main.js does with ?debug.
+    device.addEventListener('uncapturederror', event => {
+        const message = event.error?.message ?? String(event.error);
+        console.error('WebGPU error', message);
+        globalThis.dispatchEvent(new CustomEvent('pixelygpuerror', { detail: { message } }));
+    });
 
     // SDL's device name does not mark a fallback adapter, so the diagnostics take the flag from here.
     return { instance, adapter: adapterPtr, device: devicePtr, isFallbackAdapter: gpuAdapter.isFallbackAdapter };
