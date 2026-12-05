@@ -28,6 +28,9 @@
     <!-- The XDL runtime of the platform the app is built for (Pixely.Native.targets). -->
     <Import Project="$(MSBuildThisFileDirectory)Pixely.Native.targets" />
 
+    <!-- PIXELY_PUBLISH in a publish, libraries included (Pixely.Publish.targets). -->
+    <Import Project="$(MSBuildThisFileDirectory)Pixely.Publish.targets" />
+
     <!--
       Additive SDK targets are imported after Microsoft.NET.Sdk.targets, which alone sets TargetFrameworkIdentifier
       (it is also empty in the outer build of a multi-targeting project, which compiles nothing).

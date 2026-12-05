@@ -2,7 +2,7 @@
 
     <!--
       Generates the entry point for a project that sets PixelyHosting=true: a partial Program in the
-      project's RootNamespace whose Main adds headless support to a Debug build on the desktop (Pixely.Headless, which PIXELY_HEADLESS turns on),
+      project's RootNamespace whose Main adds headless support on the desktop unless the build defines PIXELY_PUBLISH (Pixely.Headless, which PIXELY_HEADLESS turns on),
       builds the app from the project's Configure, runs it and
       hands a failure to the project's OnException, plus a default OnException as an extension member
       of Program, which on the desktop reports the failure in a message box in Release builds outside
@@ -53,11 +53,12 @@
             <_PixelyEntryPointLine Include="%20%20%20%20%20%20%20%20try" />
             <_PixelyEntryPointLine Include="%20%20%20%20%20%20%20%20{" />
             <!--
-              Before Configure, so an image writer the project registers replaces headless mode's. Debug builds only: a Release build
-              that wants headless mode calls AddHeadlessSupport in Configure, and in a Debug build that call does nothing. Headless mode
-              is desktop-only, so a net11.0-browser build without browser-wasm skips it too.
+              Before Configure, so an image writer the project registers replaces headless mode's. Every build but a publish, which
+              defines PIXELY_PUBLISH (Pixely.Publish.targets), so an agent can run a Release build headless: a publish that wants headless
+              mode calls AddHeadlessSupport in Configure, and in another build that call does nothing. Headless mode is desktop-only, so a
+              net11.0-browser build without browser-wasm skips it too.
             -->
-            <_PixelyEntryPointLine Include="#if DEBUG" Condition="'$(_PixelyBrowser)' != 'true' and '$(TargetPlatformIdentifier)' != 'browser'" />
+            <_PixelyEntryPointLine Include="#if !PIXELY_PUBLISH" Condition="'$(_PixelyBrowser)' != 'true' and '$(TargetPlatformIdentifier)' != 'browser'" />
             <_PixelyEntryPointLine Include="%20%20%20%20%20%20%20%20%20%20%20%20global::Pixely.Headless.HeadlessExtensions.AddHeadlessSupport(builder)%3B" Condition="'$(_PixelyBrowser)' != 'true' and '$(TargetPlatformIdentifier)' != 'browser'" />
             <_PixelyEntryPointLine Include="#endif" Condition="'$(_PixelyBrowser)' != 'true' and '$(TargetPlatformIdentifier)' != 'browser'" />
             <_PixelyEntryPointLine Include="%20%20%20%20%20%20%20%20%20%20%20%20Program.Configure(builder)%3B" />

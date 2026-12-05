@@ -2,6 +2,16 @@
 
 Design decisions with the constraints that decided them and their known costs, newest first.
 
+## 2026-12-05: Headless support is left out of a publish, not out of a Release build
+
+The generated `Main` calls `AddHeadlessSupport()` unless the build defines `PIXELY_PUBLISH`, which the Pixely SDK adds when `PixelyPublish` is `true` (`docs/sdk.md`). `PixelyPublish` defaults to `_IsPublishing`. So an agent can run a Release build headless, for example to measure performance, and `PIXELY_HEADLESS` cannot turn a published game headless. A Debug publish loses headless support too.
+
+- A Release build and a publish compile the same unless a property tells them apart. `dotnet publish` sets `_IsPublishing` as a global property, which reaches the projects it references.
+- A symbol in `DefineConstants` lets a game tell a publish apart in its own code, as with `DEBUG`. The .NET SDK recompiles when the symbols change, so a publish after a build of the same configuration does not reuse the build's assembly.
+- A `DefineConstants` given on the command line is a global property, which an evaluation-time assignment cannot extend. So the symbol is appended in a target, as the .NET SDK appends `NET11_0` and its other implicit symbols.
+
+Cost: Visual Studio's Publish and a build of the `Publish` target do not set `_IsPublishing`, so they must set `PixelyPublish`, and only on the command line does it reach referenced libraries: a publish profile's value is a local property, and passing it on through `AdditionalProperties` would give a library a second set of global properties, which a solution build builds twice into the same `obj` folder. `dotnet publish --no-build` ships whatever the preceding build compiled, so that build needs `-p:PixelyPublish=true`. `Pixely.Headless.dll` stays in an untrimmed publish.
+
 ## 2026-11-19: An installable browser app gets a generated manifest and no service worker
 
 `PixelyBrowserInstallable` generates a web app manifest (`docs/hosting.md`). A publish has no service worker, so an installed game still needs the network to start.
