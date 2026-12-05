@@ -1,0 +1,20 @@
+<Project>
+    <!--
+      PixelyPublish marks a build that is published to players; it defines PIXELY_PUBLISH, which the generated Main reads to leave
+      headless support out and a game can read like DEBUG. dotnet publish sets _IsPublishing as a global property, which reaches
+      referenced projects too; Visual Studio's Publish and a build of the Publish target do not, so they set PixelyPublish themselves.
+      Evaluated after the project body, so a value the project sets counts. The symbol is appended in a target, as the .NET SDK
+      appends its implicit symbols in AddImplicitDefineConstants, because a DefineConstants given on the command line is a global
+      property that an evaluation-time assignment cannot extend. Consumers get this file from Sdk.targets; repository tutorials
+      import it from their Directory.Build.targets.
+    -->
+    <PropertyGroup>
+        <PixelyPublish Condition="'$(PixelyPublish)' == ''">$(_IsPublishing)</PixelyPublish>
+    </PropertyGroup>
+
+    <Target Name="_PixelyAddPublishDefineConstant" AfterTargets="PrepareForBuild" Condition="'$(PixelyPublish)' == 'true'">
+        <PropertyGroup>
+            <DefineConstants>$(DefineConstants);PIXELY_PUBLISH</DefineConstants>
+        </PropertyGroup>
+    </Target>
+</Project>

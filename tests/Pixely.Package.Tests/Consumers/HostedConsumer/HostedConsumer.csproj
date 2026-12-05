@@ -19,6 +19,8 @@
     <ItemGroup>
         <!-- A library on the SDK that a browser publish must leave a library. -->
         <ProjectReference Include="..\LibraryConsumer\LibraryConsumer.csproj" Condition="'$(HostedConsumerReferencesLibrary)' == 'true'" />
+        <!-- Reads LibraryConsumer, so it compiles only with the reference. -->
+        <Compile Remove="PublishProbe.cs" Condition="'$(HostedConsumerReferencesLibrary)' != 'true'" />
     </ItemGroup>
 
 </Project>

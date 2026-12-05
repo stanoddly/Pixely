@@ -191,6 +191,7 @@ public class PackageIntegrationTests
             Assert.That(entries, Does.Contain("Sdk/Sdk.targets"));
             Assert.That(entries, Does.Contain("Sdk/Pixely.AfterSdk.targets"));
             Assert.That(entries, Does.Contain("Sdk/Pixely.Hosting.targets"));
+            Assert.That(entries, Does.Contain("Sdk/Pixely.Publish.targets"));
             Assert.That(entries, Does.Contain("Sdk/Pixely.Browser.props"));
             Assert.That(entries, Does.Contain("Sdk/Pixely.Browser.targets"));
             Assert.That(entries, Does.Contain("wwwroot/index.html"));
@@ -395,8 +396,8 @@ public class PackageIntegrationTests
         Assert.That(File.Exists(generatedFile), Is.True);
         string generated = File.ReadAllText(generatedFile).ReplaceLineEndings("\n");
         Assert.That(generated, Does.Contain("namespace HostedConsumer;"));
-        // Only a Debug build adds headless support; a Release build opts in from Configure.
-        Assert.That(generated, Does.Contain("#if DEBUG\n            global::Pixely.Headless.HeadlessExtensions.AddHeadlessSupport(builder);\n#endif\n"));
+        // Every build but a publish adds headless support; a publish opts in from Configure.
+        Assert.That(generated, Does.Contain("#if !PIXELY_PUBLISH\n            global::Pixely.Headless.HeadlessExtensions.AddHeadlessSupport(builder);\n#endif\n"));
 
         string outputDirectory = Path.Combine(consumerDirectory, "bin", "Release", "net11.0");
         (int exitCode, string output) = await RunDotnetExpectingExitCodeAsync(
@@ -418,16 +419,16 @@ public class PackageIntegrationTests
         Assert.That(File.Exists(generatedFile), Is.False);
     }
 
-    // The other hosted consumer builds are Release, whose generated Main leaves the call out. A Debug build compiles it against the
-    // package's Pixely.Headless and runs it before Configure, and an unsupported value makes the call itself fail.
+    // A Release build compiles the call against the package's Pixely.Headless and runs it before Configure, so an agent can run it
+    // headless; an unsupported value makes the call itself fail.
     [Test]
-    public async Task HostedConsumerDebugBuildAddsHeadlessSupportBeforeConfigure()
+    public async Task HostedConsumerReleaseBuildAddsHeadlessSupportBeforeConfigure()
     {
         string consumerDirectory = GetConsumerDirectory("HostedConsumer");
         DeleteConsumerOutputs("HostedConsumer");
 
-        await BuildConsumerAsync(consumerDirectory, configuration: "Debug");
-        string outputDirectory = Path.Combine(consumerDirectory, "bin", "Debug", "net11.0");
+        await BuildConsumerAsync(consumerDirectory);
+        string outputDirectory = Path.Combine(consumerDirectory, "bin", "Release", "net11.0");
         (int exitCode, string output) = await RunDotnetExpectingExitCodeAsync(
             consumerDirectory,
             new Dictionary<string, string> { ["PIXELY_HEADLESS"] = "yes" },
@@ -437,6 +438,59 @@ public class PackageIntegrationTests
             Assert.That(exitCode, Is.EqualTo(1));
             Assert.That(output, Does.Contain("OnException ran: ").And.Contain("PIXELY_HEADLESS"));
             Assert.That(output, Does.Not.Contain("Configure ran."));
+        });
+    }
+
+    // A publish after a build of the same configuration and intermediate folder recompiles with PIXELY_PUBLISH, in the app and in the
+    // library it references, so the published Main leaves the call out and an unsupported value reaches Configure. A build after the
+    // publish recompiles without it.
+    [Test]
+    public async Task HostedConsumerPublishLeavesHeadlessSupportOut()
+    {
+        string consumerDirectory = GetConsumerDirectory("HostedConsumer");
+        DeleteConsumerOutputs("HostedConsumer");
+        DeleteConsumerOutputs("LibraryConsumer");
+        string[] properties = ["HostedConsumerReferencesLibrary=true"];
+        Dictionary<string, string> environment = new() { ["PIXELY_HEADLESS"] = "yes" };
+        string buildOutput = Path.Combine(consumerDirectory, "bin", "Release", "net11.0", "HostedConsumer.dll");
+        string publishOutput = Path.Combine(consumerDirectory, "bin", "Release", "net11.0", "publish", "HostedConsumer.dll");
+
+        await BuildConsumerAsync(consumerDirectory, properties: properties);
+        (int buildExitCode, string build) = await RunDotnetExpectingExitCodeAsync(consumerDirectory, environment, buildOutput);
+        await PublishConsumerAsync(consumerDirectory, runtimeIdentifier: null, properties: properties);
+        (int publishExitCode, string publish) = await RunDotnetExpectingExitCodeAsync(consumerDirectory, environment, publishOutput);
+        await BuildConsumerAsync(consumerDirectory, properties: properties);
+        (int rebuildExitCode, string rebuild) = await RunDotnetExpectingExitCodeAsync(consumerDirectory, environment, buildOutput);
+        Assert.Multiple(() =>
+        {
+            Assert.That(buildExitCode, Is.EqualTo(1));
+            Assert.That(build, Does.Contain("Publish: app False, library False.").And.Contain("PIXELY_HEADLESS").And.Not.Contain("Configure ran."));
+            Assert.That(publishExitCode, Is.EqualTo(1));
+            Assert.That(publish, Does.Contain("Publish: app True, library True.").And.Contain("Configure ran.").And.Contain("OnException ran: Configure failed on purpose."));
+            Assert.That(rebuildExitCode, Is.EqualTo(1));
+            Assert.That(rebuild, Does.Contain("Publish: app False, library False.").And.Not.Contain("Configure ran."));
+        });
+    }
+
+    // Visual Studio's Publish and a build of the Publish target do not set _IsPublishing, so they set PixelyPublish, which a plain build
+    // honors the same way and passes to the library it references.
+    [Test]
+    public async Task HostedConsumerBuildWithPixelyPublishLeavesHeadlessSupportOut()
+    {
+        string consumerDirectory = GetConsumerDirectory("HostedConsumer");
+        DeleteConsumerOutputs("HostedConsumer");
+        DeleteConsumerOutputs("LibraryConsumer");
+
+        await BuildConsumerAsync(consumerDirectory, properties: ["HostedConsumerReferencesLibrary=true", "PixelyPublish=true"]);
+        string outputDirectory = Path.Combine(consumerDirectory, "bin", "Release", "net11.0");
+        (int exitCode, string output) = await RunDotnetExpectingExitCodeAsync(
+            consumerDirectory,
+            new Dictionary<string, string> { ["PIXELY_HEADLESS"] = "yes" },
+            Path.Combine(outputDirectory, "HostedConsumer.dll"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(exitCode, Is.EqualTo(1));
+            Assert.That(output, Does.Contain("Publish: app True, library True.").And.Contain("Configure ran."));
         });
     }
 
@@ -1680,7 +1734,7 @@ public class PackageIntegrationTests
             .ToArray();
     }
 
-    private Task<string> PublishConsumerAsync(string consumerDirectory, string runtimeIdentifier, string? defineConstants = null, string[]? properties = null, bool noBuild = false)
+    private Task<string> PublishConsumerAsync(string consumerDirectory, string? runtimeIdentifier, string? defineConstants = null, string[]? properties = null, bool noBuild = false)
     {
         return RunConsumerBuildCommandAsync("publish", consumerDirectory, runtimeIdentifier, defineConstants, expectSuccess: true, properties, noBuild, "Release");
     }
