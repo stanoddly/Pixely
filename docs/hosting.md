@@ -281,7 +281,11 @@ device by SDL's name for it, which can differ from `name` because SDL prefers th
 add `(fallback adapter)` for a fallback adapter (see [Diagnostics](diagnostics.md)).
 
 WebGPU takes an uncaptured error callback only when it creates a device, so SDL logs no uncaptured
-error of an adopted device. `pixely-host.js` observes `uncapturederror` itself and logs the error.
+error of an adopted device. `pixely-host.js` observes `uncapturederror` itself, logs the error and
+dispatches a `pixelygpuerror` event on `window` whose `detail` has the error's `message`. A
+validation error does not stop the app: the failed draw can leave nothing drawn while the app keeps
+running, and a phone has no console to read. So the default `main.js` lists the messages on the page when the page's URL has
+`?debug` or `?debug=true` (see [The page](#the-page)); a page of its own can show them its own way.
 It also observes `device.lost`, because `GpuDeviceLostException` takes its reason and message from
 it. A lost device is terminal: every GPU resource went with it, and Pixely does not recreate the
 device or its resources. SDL fails every later command buffer acquire, but a frame that acquires
@@ -369,7 +373,13 @@ has no file at that relative path:
   when `OnException` returned one; without a report it is the rejection's message. On a fallback
   adapter it shows a notice at the top of the page that the browser isn't using the graphics card,
   and that the player can search the web for how to turn on hardware acceleration in their browser;
-  the game keeps running, and the player can dismiss the notice. Until the first frame it shows a
+  the game keeps running, and the player can dismiss the notice. When the page's URL has `?debug` or
+  `?debug=true`, a `debug` parameter with any other value leaving it off, it shows WebGPU errors in a
+  panel at the bottom of the page, each distinct message once with how many times the browser
+  reported it, since a failing draw fails every frame. A browser need not report every error. The
+  panel keeps the first 50 distinct messages and counts the errors with other messages on one line.
+  It appears with the first error, and dismissing it ends the list for the rest of the page's life.
+  The stop message shows the panel beneath it. Until the first frame it shows a
   loading indicator: "Downloading…" until the runtime's `onRuntimeInitialized`, then "Starting…",
   above a `<progress>` element without a value. A percentage would mislead, because the runtime's
   `onDownloadResourceProgress` counts a file once its headers arrive, and its total grows as further
@@ -377,7 +387,7 @@ has no file at that relative path:
 - `pixely-host.js`: exports `runFrameLoop(runFrame)`, `createGpuDevice()`, `readGpuAdapter()`,
   `recordException(type, message)`, `readDeviceLoss()`, `readException()`,
   `configureCompressedResources(config)` and `loadCompressedResource`. `createGpuDevice()`
-  dispatches the `pixelygpuadapter` event, and `runFrameLoop` the `pixelyfirstframe` event. `BrowserHost` imports it as module `pixely-host` from
+  dispatches the `pixelygpuadapter` and `pixelygpuerror` events on `window`, and `runFrameLoop` the `pixelyfirstframe` event. `BrowserHost` imports it as module `pixely-host` from
   `../pixely-host.js`, relative to `dotnet.js`; `main.js` imports the same module for the last
   four. A replacement keeps the exports, the events and the location; without the last two,
   `PixelyBrowserBrotli` has no effect.
