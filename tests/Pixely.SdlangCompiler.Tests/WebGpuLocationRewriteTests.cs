@@ -28,7 +28,7 @@ public class WebGpuLocationRewriteTests
             @fragment
             fn fragmentMain(@builtin(position) position_0 : vec4<f32>) -> TargetsWithDepth_0
             {
-            """;
+            """.ReplaceLineEndings("\n");
 
         string rewritten = SdlangCompiler.RemoveWebGpuLocationOutsideStageInterface(wgsl);
 
@@ -96,7 +96,7 @@ public class WebGpuLocationRewriteTests
             @fragment
             fn fragmentMain(@builtin(position) position_0 : vec4<f32>) -> @location(0) vec4<f32>
             {
-            """;
+            """.ReplaceLineEndings("\n");
 
         string rewritten = SdlangCompiler.RemoveWebGpuInterpolationWithoutLocation(SdlangCompiler.RemoveWebGpuLocationOutsideStageInterface(wgsl));
 
