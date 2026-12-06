@@ -24,7 +24,8 @@ internal enum ResourceType
     ReadWriteStorageBuffer
 }
 
-internal record struct ResourceBinding(string Name, ResourceType Type, int Space, int Index);
+// IsUnfilterable marks a sampled texture with [Unfilterable], which WebGPU binds as unfilterable-float.
+internal record struct ResourceBinding(string Name, ResourceType Type, int Space, int Index, bool IsUnfilterable = false);
 
 internal sealed record ShaderReflection(
     ShaderStageDto Stage,
@@ -208,12 +209,18 @@ public class SdlangCompiler
     };
 
     // Bump whenever a rewrite of the slangc output changes, such as the Metal buffer or WGSL rewrites, so cached outputs are rewritten.
-    private const int OutputRewriteVersion = 2;
+    private const int OutputRewriteVersion = 3;
 
-    // Part of every source hash, so outputs that other options or an older output rewrite produced are compiled again.
+    // The directory of the Slang files Pixely ships beside the compiler, such as pixely.slang, on every include path.
+    private static readonly string BuiltInIncludeDirectory = Path.Combine(Path.GetDirectoryName(typeof(SdlangCompiler).Assembly.Location)!, "include");
+
+    // Part of every source hash, so outputs that other options, an older output rewrite or other built-in includes produced are compiled
+    // again. The built-in includes count here by their contents rather than as source dependencies, whose paths are recorded relative to
+    // the shader and would differ with every package location.
     private static readonly byte[] CompilerConfigurationHash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",
         VulkanBindingShifts.Concat(CommandLineOptions.SelectMany(options => options.Value.Prepend(options.Key.ToString())))
-            .Append($"output rewrite {OutputRewriteVersion}"))));
+            .Append($"output rewrite {OutputRewriteVersion}")
+            .Concat(Directory.GetFiles(BuiltInIncludeDirectory).Order(StringComparer.Ordinal).Select(file => $"{Path.GetFileName(file)}\n{File.ReadAllText(file)}")))));
 
     private async Task<(FileInfo dependencyFile, ShaderReflection reflection, List<ShaderInstanceDto> shaderInstances)> CompileTargetsAsync(
         FileInfo filePath,
@@ -258,6 +265,7 @@ public class SdlangCompiler
         [
             filePath.FullName,
             .. VulkanBindingShifts,
+            "-I", BuiltInIncludeDirectory,
             "-target", target
         ];
         args.AddRange(CommandLineOptions[format]);
@@ -283,7 +291,8 @@ public class SdlangCompiler
             NormalizeWebGpuBindings(outputFile, reflection!.Stage, reflection.Bindings);
             // The location removal runs first, so a member that loses its @location also loses its @interpolate.
             string wgsl = RemoveWebGpuLocationOutsideStageInterface(File.ReadAllText(outputFile.FullName));
-            File.WriteAllText(outputFile.FullName, RemoveWebGpuInterpolationWithoutLocation(wgsl));
+            wgsl = RemoveWebGpuInterpolationWithoutLocation(wgsl);
+            File.WriteAllText(outputFile.FullName, AddWebGpuUnfilterableTextureDirectives(wgsl, reflection.Bindings));
         }
 
         return new ShaderInstanceDto(format, outputFile.Name, entryPoint);
@@ -310,6 +319,7 @@ public class SdlangCompiler
         [
             filePath.FullName,
             .. VulkanBindingShifts,
+            "-I", BuiltInIncludeDirectory,
             "-target", "spirv",
             "-no-codegen",
             "-reflection-json", reflectionFile.FullName
@@ -702,6 +712,7 @@ public class SdlangCompiler
     {
         HashSet<string> sourceDependencies = new HashSet<string>(StringComparer.Ordinal);
         string sourceDirectoryPath = ResolvePhysicalPath(filePath.Directory!);
+        string builtInIncludeDirectoryPath = ResolvePhysicalPath(new DirectoryInfo(BuiltInIncludeDirectory));
 
         foreach (string statement in File.ReadLines(dependencyFile.FullName))
         {
@@ -714,6 +725,12 @@ public class SdlangCompiler
             foreach (string dependency in ParseDependencyPaths(statement.AsSpan(separatorIndex + 1)))
             {
                 string absolutePath = ResolvePhysicalPath(new FileInfo(Path.GetFullPath(dependency)));
+                // The compiler configuration hash covers the built-in includes.
+                if (PathComparer.Equals(ResolvePhysicalPath(new FileInfo(absolutePath).Directory!), builtInIncludeDirectoryPath))
+                {
+                    continue;
+                }
+
                 string relativePath = Path.GetRelativePath(sourceDirectoryPath, absolutePath);
                 string normalizedPath = relativePath.Replace(Path.DirectorySeparatorChar, '/');
                 sourceDependencies.Add(normalizedPath);
@@ -941,6 +958,18 @@ public class SdlangCompiler
         }
 
         File.WriteAllText(outputFile.FullName, normalized);
+    }
+
+    // SDL GPU's WebGPU backend binds a texture_2d<f32> as filterable float, which WebGPU rejects for a 32-bit float texture on a device
+    // without float32-filterable. Its SDLGPU_ForceAllowSamplingForTexture(group, binding) directive, anywhere in the WGSL, binds that
+    // texture as unfilterable-float and its sampler as non-filtering instead.
+    internal static string AddWebGpuUnfilterableTextureDirectives(string wgsl, List<ResourceBinding> bindings)
+    {
+        int sampledTextureCount = bindings.Count(binding => binding.Type == ResourceType.SampledTexture);
+        IEnumerable<string> directives = bindings
+            .Where(binding => binding.IsUnfilterable)
+            .Select(binding => $"// SDLGPU_ForceAllowSamplingForTexture({binding.Space}, {GetWebGpuBinding(binding, sampledTextureCount)})\n");
+        return string.Concat(directives) + wgsl;
     }
 
     private static int GetWebGpuBinding(ResourceBinding binding, int sampledTextureCount) => binding.Type switch
@@ -1325,6 +1354,12 @@ public class SdlangCompiler
 
                 string? kind = kindElement.GetString();
                 (int space, int index) = GetBindingInfo(param);
+                bool isUnfilterable = HasUserAttribute(param, "Unfilterable");
+                if (isUnfilterable && !IsReadOnlyFloatTexture(paramType))
+                {
+                    throw new ShaderBindingValidationException(
+                        $"Parameter '{paramName}' in the {DescribeStage(stage)} shader is marked [Unfilterable], which only a read-only texture of floats such as Texture2D<float> takes.");
+                }
 
                 switch (kind)
                 {
@@ -1379,7 +1414,7 @@ public class SdlangCompiler
                             else
                             {
                                 // texture2D and other texture types are sampled textures
-                                resourceBindings.Add(new ResourceBinding(paramName, ResourceType.SampledTexture, space, index));
+                                resourceBindings.Add(new ResourceBinding(paramName, ResourceType.SampledTexture, space, index, isUnfilterable));
                             }
                         }
                         else
@@ -1467,6 +1502,27 @@ public class SdlangCompiler
         }
 
         return usedParameterNames;
+    }
+
+    private static bool HasUserAttribute(JsonElement param, string name)
+    {
+        return param.TryGetProperty("userAttribs", out JsonElement attributes)
+            && attributes.EnumerateArray().Any(attribute => attribute.TryGetProperty("name", out JsonElement attributeName) && attributeName.GetString() == name);
+    }
+
+    // A read-only texture whose texels are floats, as a scalar or a vector.
+    private static bool IsReadOnlyFloatTexture(JsonElement type)
+    {
+        if (!type.TryGetProperty("kind", out JsonElement kind) || kind.GetString() != "resource" ||
+            !type.TryGetProperty("baseShape", out JsonElement baseShape) || baseShape.GetString() is not { } shape ||
+            !shape.StartsWith("texture", StringComparison.Ordinal) || shape == "textureBuffer" || IsReadWrite(type) ||
+            !type.TryGetProperty("resultType", out JsonElement resultType))
+        {
+            return false;
+        }
+
+        JsonElement scalar = resultType.TryGetProperty("elementType", out JsonElement elementType) ? elementType : resultType;
+        return scalar.TryGetProperty("scalarType", out JsonElement scalarType) && scalarType.GetString() is { } name && name.StartsWith("float", StringComparison.Ordinal);
     }
 
     private static (int space, int index) GetBindingInfo(JsonElement param)

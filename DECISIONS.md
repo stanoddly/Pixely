@@ -2,6 +2,16 @@
 
 Design decisions with the constraints that decided them and their known costs, newest first.
 
+## 2026-12-06: A shader marks a texture unfilterable, rather than Pixely deriving it from the format
+
+`[Unfilterable]` from `pixely.slang` marks a texture, and the compiler adds SDL's `SDLGPU_ForceAllowSamplingForTexture` directive for it to the generated WGSL (`docs/shaders.md`). WebGPU then binds the texture as unfilterable-float with a non-filtering sampler, its standard binding for a 32-bit float texture on a device without `float32-filterable`.
+
+- SDL's WebGPU backend builds a shader's bind group layouts from its WGSL text when it creates the shader, before any texture is bound. So the texture's format cannot decide its layout.
+- Marking every float texture unfilterable would make every sampler non-filtering, and a linear sampler would then fail validation.
+- Slang reflects a user attribute only when the shader declares it, and drops an unknown one with a warning. So the declaration ships beside the compiler, on the include path, and counts in the compiler configuration hash rather than as a source dependency, whose path would differ with the package's location.
+
+Cost: a shader author must mark each such texture. A missing mark shows only on a device without `float32-filterable`, where SDL logs an error naming the binding and the directive.
+
 ## 2026-12-05: Headless support is left out of a publish, not out of a Release build
 
 The generated `Main` calls `AddHeadlessSupport()` unless the build defines `PIXELY_PUBLISH`, which the Pixely SDK adds when `PixelyPublish` is `true` (`docs/sdk.md`). `PixelyPublish` defaults to `_IsPublishing`. So an agent can run a Release build headless, for example to measure performance, and `PIXELY_HEADLESS` cannot turn a published game headless. A Debug publish loses headless support too.

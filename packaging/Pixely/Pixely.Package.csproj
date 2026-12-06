@@ -70,6 +70,8 @@
               Pack="true" PackagePath="tools\net11.0\any" />
         <None Include="..\..\src\Pixely.ShaderCommon\bin\$(Configuration)\net11.0\Pixely.ShaderCommon.dll"
               Pack="true" PackagePath="tools\net11.0\any" />
+        <None Include="..\..\src\Pixely.SdlangCompiler\include\pixely.slang"
+              Pack="true" PackagePath="tools\net11.0\any\include" />
         <None Include="..\..\src\Pixely.SdlangCompiler\build\Pixely.SdlangCompiler.props"
               Pack="true" PackagePath="tools\net11.0\any\build" />
         <None Include="..\..\src\Pixely.SdlangCompiler\build\Pixely.SdlangCompiler.targets"

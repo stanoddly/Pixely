@@ -391,7 +391,22 @@ The compiler also removes `@location(...)` from the members of every struct that
 
 The compiler then removes `@interpolate(...)` from every struct member and function parameter without `@location`. When a fragment shader passes its input struct to a helper function, Slang keeps that struct for the helper and copies modifiers such as `nointerpolation` onto its members as `@interpolate(flat)`, but those members are not stage input and have no `@location`. WGSL allows `@interpolate` only with `@location`, so WebGPU would reject the whole shader module. Without `@location` the attribute has no meaning, so removing it changes no valid shader.
 
-Three limits. The reflection classifies every read-only texture as sampled, so a read-only storage texture (a `Texture2D` read with `Load` and no sampler at its index) fails the sampler pairing check rather than being placed after the samplers. A depth texture sampled as a float texture needs SDL's `//SDLGPU_ForceAllowSamplingForTexture(group, binding)` directive in the WGSL, which nothing emits yet. Comparison sampling (`SamplerComparisonState`, `SampleCmp`) does not work in the browser: Slang emits `texture_2d<f32>` beside `sampler_comparison`, and WGSL's `textureSampleCompare` requires `texture_depth_2d`.
+Two limits. The reflection classifies every read-only texture as sampled, so a read-only storage texture (a `Texture2D` read with `Load` and no sampler at its index) fails the sampler pairing check rather than being placed after the samplers. Comparison sampling (`SamplerComparisonState`, `SampleCmp`) does not work in the browser: Slang emits `texture_2d<f32>` beside `sampler_comparison`, and WGSL's `textureSampleCompare` requires `texture_depth_2d`.
+
+### Unfilterable textures
+
+```slang
+#include "pixely.slang"
+
+[Unfilterable] Texture2D<float> depths : register(t1, space2);
+SamplerState depthSampler : register(s1, space2);
+```
+
+A shader marks a texture `[Unfilterable]` when its format may not be filterable in the browser. `R32Float`, `R32G32Float` and `R32G32B32A32Float` are filterable in WebGPU only on a device with the optional `float32-filterable` feature, which many phones lack. SDL's WebGPU backend binds every `texture_2d<f32>` as filterable, so on such a device WebGPU rejects the bind group: `Bind group entry sampleType(float) does not match TextureView sampleType(unfilterable-float)`. Nothing is drawn with it, and the commands after it fail with `encoder state is not valid`.
+
+For a marked texture the compiler adds SDL's `// SDLGPU_ForceAllowSamplingForTexture(group, binding)` directive to the generated WGSL, which binds the texture as unfilterable and its sampler as non-filtering. So the sampler at the texture's slot must filter nothing: nearest `MinFilter`, `MagFilter` and `MipmapMode`, as `SamplerConfig.PixelArt`. The same applies to a depth texture sampled as a float texture. The desktop formats are unchanged, since Vulkan, Direct3D 12 and Metal bind every float texture alike.
+
+`pixely.slang` ships beside the compiler, which puts its directory on the include path. It declares the attribute, and it is not recorded as a source dependency, since its path differs with the package's location; a change to it recompiles every shader. The build fails when `[Unfilterable]` marks anything but a read-only texture of floats, such as a sampler, a buffer, an `RWTexture2D<float>` or a `Texture2D<uint>`.
 
 ## Notes
 

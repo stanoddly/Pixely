@@ -204,6 +204,7 @@ public class PackageIntegrationTests
             Assert.That(entries, Does.Contain("tools/net11.0/any/Pixely.ShaderCommon.dll"));
             Assert.That(entries, Does.Contain("tools/net11.0/any/build/Pixely.SdlangCompiler.props"));
             Assert.That(entries, Does.Contain("tools/net11.0/any/build/Pixely.SdlangCompiler.targets"));
+            Assert.That(entries, Does.Contain("tools/net11.0/any/include/pixely.slang"));
             Assert.That(entries, Does.Contain("THIRD-PARTY-NOTICES.md"));
             Assert.That(entries, Does.Contain("docs/orange-architecture.md"));
             Assert.That(entries, Does.Contain("docs/peach-architecture.md"));
@@ -350,6 +351,17 @@ public class PackageIntegrationTests
             Assert.That(File.Exists(Path.Combine(outputDirectory, "System.Diagnostics.EventLog.dll")), Is.False);
             Assert.That(File.Exists(Path.Combine(outputDirectory, "System.Security.Cryptography.ProtectedData.dll")), Is.False);
         });
+
+        // The shader includes pixely.slang from the package and marks its texture [Unfilterable].
+        string metadata = File.ReadAllText(Path.Combine(generatedDirectory, "package.metadata.json"));
+        using (JsonDocument metadataDocument = JsonDocument.Parse(metadata))
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(metadataDocument.RootElement.GetProperty("sourceDependencies").EnumerateArray().Select(dependency => dependency.GetString()), Is.EqualTo(new[] { "package.slang" }));
+                Assert.That(File.ReadAllText(Path.Combine(generatedDirectory, "package.fragment.wgsl")), Does.Contain("SDLGPU_ForceAllowSamplingForTexture(2, 0)"));
+            });
+        }
 
         string output = await RunDotnetAsync(
             consumerDirectory,

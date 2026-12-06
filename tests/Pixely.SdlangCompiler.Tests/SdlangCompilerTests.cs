@@ -1177,6 +1177,114 @@ public class SdlangCompilerTests
     }
 
     [Test]
+    public void CompileShader_UnfilterableTexture_AddsWebGpuDirectiveForItsBinding()
+    {
+        string shaderPath = CreateTemporaryShaderFile(CreateFragmentShaderWithMarkedResource(
+            "[Unfilterable] Texture2D<float> depth : register(t1, space2);\nSamplerState depthSampler : register(s1, space2);",
+            "depth.Sample(depthSampler, float2(0.5, 0.5))"));
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+        compiler.Compile([shaderPath], force: true);
+
+        string wgsl = ReadGeneratedWgsl(shaderPath, "fragment");
+        List<string> directives = Regex.Matches(wgsl, @"SDLGPU_ForceAllowSamplingForTexture\(\d+, \d+\)").Select(match => match.Value).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(wgsl, Does.Match(@"@group\(2\) @binding\(2\) var depth_\d+ : texture_2d<f32>"));
+            Assert.That(directives, Is.EqualTo(new[] { "SDLGPU_ForceAllowSamplingForTexture(2, 2)" }));
+        });
+    }
+
+    [Test]
+    public void CompileShader_WithoutUnfilterableTexture_AddsNoWebGpuDirective()
+    {
+        string shaderPath = CreateTemporaryShaderFile(ValidFragmentShaderWithBindings);
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+        compiler.Compile([shaderPath], force: true);
+
+        Assert.That(ReadGeneratedWgsl(shaderPath, "fragment"), Does.Not.Contain("SDLGPU_ForceAllowSamplingForTexture"));
+    }
+
+    [Test]
+    public void CompileShader_IncludesPixelySlang_RecordsOnlyTheShaderAsSourceDependency()
+    {
+        string shaderPath = CreateTemporaryShaderFile(CreateFragmentShaderWithMarkedResource(
+            "[Unfilterable] Texture2D<float> depth : register(t1, space2);\nSamplerState depthSampler : register(s1, space2);",
+            "depth.Sample(depthSampler, float2(0.5, 0.5))"));
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+        compiler.Compile([shaderPath], force: true);
+
+        string metadataPath = Path.Combine(_testDir, ".generated", $"{Path.GetFileNameWithoutExtension(shaderPath)}.metadata.json");
+        Assert.That(ReadGraphicsMetadata(metadataPath).SourceDependencies, Is.EqualTo(new[] { Path.GetFileName(shaderPath) }));
+    }
+
+    [TestCase("[Unfilterable] SamplerState depthSampler : register(s1, space2);\nTexture2D<float> depth : register(t1, space2);", "depth.Sample(depthSampler, float2(0.5, 0.5))", "depthSampler")]
+    [TestCase("[Unfilterable] StructuredBuffer<float> depths : register(t1, space2);", "depths[0]", "depths")]
+    [TestCase("[Unfilterable] Texture2D<uint> ids : register(t1, space2);\nSamplerState idSampler : register(s1, space2);", "float(ids.Load(int3(0, 0, 0)))", "ids")]
+    public void CompileShader_UnfilterableOnOtherThanFloatTexture_ThrowsValidationException(string declarations, string read, string parameter)
+    {
+        string shaderPath = CreateTemporaryShaderFile(CreateFragmentShaderWithMarkedResource(declarations, read));
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+
+        ShaderBindingValidationException? ex = Assert.Throws<ShaderBindingValidationException>(() => compiler.Compile([shaderPath], force: true));
+        Assert.That(ex.Message, Does.Contain($"'{parameter}'").And.Contain("[Unfilterable]"));
+    }
+
+    [Test]
+    public void CompileShader_UnfilterableOnReadWriteTexture_ThrowsValidationException()
+    {
+        string shaderPath = CreateTemporaryShaderFile("""
+                                                      #include "pixely.slang"
+
+                                                      [Unfilterable] RWTexture2D<float> depths : register(u0, space1);
+
+                                                      [numthreads(8, 8, 1)]
+                                                      [shader("compute")]
+                                                      void computeMain(uint3 dispatchThreadID : SV_DispatchThreadID)
+                                                      {
+                                                          depths[dispatchThreadID.xy] = 1.0;
+                                                      }
+                                                      """);
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+
+        ShaderBindingValidationException? ex = Assert.Throws<ShaderBindingValidationException>(() => compiler.Compile([shaderPath], force: true));
+        Assert.That(ex.Message, Does.Contain("'depths'").And.Contain("[Unfilterable]"));
+    }
+
+    // A graphics shader that includes pixely.slang, samples a float4 texture at slot 0 and adds the given read of the declared resources.
+    private static string CreateFragmentShaderWithMarkedResource(string declarations, string read) => $$"""
+        #include "pixely.slang"
+
+        struct VertexInput {
+            float3 position : POSITION;
+        };
+
+        struct FragmentInput {
+            float4 position : SV_Position;
+        };
+
+        Texture2D<float4> albedo : register(t0, space2);
+        SamplerState albedoSampler : register(s0, space2);
+        {{declarations}}
+
+        [shader("vertex")]
+        FragmentInput vertexMain(VertexInput input) {
+            FragmentInput output;
+            output.position = float4(input.position, 1.0);
+            return output;
+        }
+
+        [shader("fragment")]
+        float4 fragmentMain(FragmentInput input) : SV_Target {
+            return albedo.Sample(albedoSampler, float2(0.5, 0.5)) * {{read}};
+        }
+        """;
+
+    [Test]
     public void CompileShader_WgslDeclaresEveryBindingOnce()
     {
         string shaderPath = CreateTemporaryShaderFile(FragmentShaderWithTwoTextureSamplerPairsAndStorageBuffer);
