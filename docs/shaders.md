@@ -406,7 +406,7 @@ A shader marks a texture `[Unfilterable]` when its format may not be filterable 
 
 For a marked texture the compiler adds SDL's `// SDLGPU_ForceAllowSamplingForTexture(group, binding)` directive to the generated WGSL, which binds the texture as unfilterable and its sampler as non-filtering. So the sampler at the texture's slot must filter nothing: nearest `MinFilter`, `MagFilter` and `MipmapMode`, as `SamplerConfig.PixelArt`. The same applies to a depth texture sampled as a float texture. The desktop formats are unchanged, since Vulkan, Direct3D 12 and Metal bind every float texture alike.
 
-`pixely.slang` ships beside the compiler, which puts its directory on the include path. It declares the attribute, and it is not recorded as a source dependency, since its path differs with the package's location; a change to it recompiles every shader. The build fails when `[Unfilterable]` marks anything but a read-only texture of floats, such as a sampler, a buffer, an `RWTexture2D<float>` or a `Texture2D<uint>`.
+`pixely.slang` ships beside the compiler, which puts its directory on the include path. It declares the attribute, and it is not recorded as a source dependency, since its path differs with the package's location; a change to it recompiles every shader. The build fails when `[Unfilterable]` marks anything but a read-only texture of floats, such as a sampler, a buffer, an `RWTexture2D<float>` or a `Texture2D<uint>`, among the resources an entry point uses. A resource no entry point uses is not checked.
 
 ## Notes
 

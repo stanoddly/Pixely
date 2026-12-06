@@ -1176,12 +1176,14 @@ public class SdlangCompilerTests
         });
     }
 
-    [Test]
-    public void CompileShader_UnfilterableTexture_AddsWebGpuDirectiveForItsBinding()
+    [TestCase("float")]
+    [TestCase("float2")]
+    [TestCase("float4")]
+    public void CompileShader_UnfilterableTexture_AddsWebGpuDirectiveForItsBinding(string texelType)
     {
         string shaderPath = CreateTemporaryShaderFile(CreateFragmentShaderWithMarkedResource(
-            "[Unfilterable] Texture2D<float> depth : register(t1, space2);\nSamplerState depthSampler : register(s1, space2);",
-            "depth.Sample(depthSampler, float2(0.5, 0.5))"));
+            $"[Unfilterable] Texture2D<{texelType}> depth : register(t1, space2);\nSamplerState depthSampler : register(s1, space2);",
+            "depth.Sample(depthSampler, float2(0.5, 0.5)).x"));
 
         SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
         compiler.Compile([shaderPath], force: true);
@@ -1193,6 +1195,53 @@ public class SdlangCompilerTests
             Assert.That(wgsl, Does.Match(@"@group\(2\) @binding\(2\) var depth_\d+ : texture_2d<f32>"));
             Assert.That(directives, Is.EqualTo(new[] { "SDLGPU_ForceAllowSamplingForTexture(2, 2)" }));
         });
+    }
+
+    [Test]
+    public void CompileShader_UnfilterableTextureInComputeShader_AddsWebGpuDirectiveForGroupZero()
+    {
+        string shaderPath = CreateTemporaryShaderFile("""
+                                                      #include "pixely.slang"
+
+                                                      Texture2D<float4> source : register(t0, space0);
+                                                      SamplerState sourceSampler : register(s0, space0);
+                                                      [Unfilterable] Texture2D<float> depths : register(t1, space0);
+                                                      SamplerState depthSampler : register(s1, space0);
+                                                      RWTexture2D<float4> outputTexture : register(u0, space1);
+
+                                                      [numthreads(8, 8, 1)]
+                                                      [shader("compute")]
+                                                      void computeMain(uint3 dispatchThreadID : SV_DispatchThreadID)
+                                                      {
+                                                          float2 uv = float2(dispatchThreadID.xy) / 8.0;
+                                                          outputTexture[dispatchThreadID.xy] = source.SampleLevel(sourceSampler, uv, 0.0) * depths.SampleLevel(depthSampler, uv, 0.0);
+                                                      }
+                                                      """);
+
+        SdlangCompiler compiler = SdlangCompilerTestFactory.Create();
+        compiler.Compile([shaderPath], force: true);
+
+        string wgsl = ReadGeneratedWgsl(shaderPath, null);
+        List<string> directives = Regex.Matches(wgsl, @"SDLGPU_ForceAllowSamplingForTexture\(\d+, \d+\)").Select(match => match.Value).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(wgsl, Does.Match(@"@group\(0\) @binding\(2\) var depths_\d+ : texture_2d<f32>"));
+            Assert.That(directives, Is.EqualTo(new[] { "SDLGPU_ForceAllowSamplingForTexture(0, 2)" }));
+        });
+    }
+
+    [Test]
+    public void CalculateCompilerConfigurationHash_BuiltInIncludeChanges_ChangesHash()
+    {
+        string includeDirectory = Path.Combine(_testDir, "include");
+        Directory.CreateDirectory(includeDirectory);
+        string includePath = Path.Combine(includeDirectory, "pixely.slang");
+        File.WriteAllText(includePath, "struct UnfilterableAttribute {};");
+        byte[] original = SdlangCompiler.CalculateCompilerConfigurationHash(includeDirectory);
+
+        File.WriteAllText(includePath, "struct UnfilterableAttribute { int unused; };");
+
+        Assert.That(SdlangCompiler.CalculateCompilerConfigurationHash(includeDirectory), Is.Not.EqualTo(original));
     }
 
     [Test]

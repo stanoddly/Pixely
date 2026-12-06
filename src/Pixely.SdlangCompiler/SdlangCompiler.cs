@@ -217,10 +217,12 @@ public class SdlangCompiler
     // Part of every source hash, so outputs that other options, an older output rewrite or other built-in includes produced are compiled
     // again. The built-in includes count here by their contents rather than as source dependencies, whose paths are recorded relative to
     // the shader and would differ with every package location.
-    private static readonly byte[] CompilerConfigurationHash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",
+    private static readonly byte[] CompilerConfigurationHash = CalculateCompilerConfigurationHash(BuiltInIncludeDirectory);
+
+    internal static byte[] CalculateCompilerConfigurationHash(string builtInIncludeDirectory) => SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",
         VulkanBindingShifts.Concat(CommandLineOptions.SelectMany(options => options.Value.Prepend(options.Key.ToString())))
             .Append($"output rewrite {OutputRewriteVersion}")
-            .Concat(Directory.GetFiles(BuiltInIncludeDirectory).Order(StringComparer.Ordinal).Select(file => $"{Path.GetFileName(file)}\n{File.ReadAllText(file)}")))));
+            .Concat(Directory.GetFiles(builtInIncludeDirectory).Order(StringComparer.Ordinal).Select(file => $"{Path.GetFileName(file)}\n{File.ReadAllText(file)}")))));
 
     private async Task<(FileInfo dependencyFile, ShaderReflection reflection, List<ShaderInstanceDto> shaderInstances)> CompileTargetsAsync(
         FileInfo filePath,
