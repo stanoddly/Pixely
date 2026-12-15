@@ -9,7 +9,8 @@ namespace Pixely.Ui.Tests;
 
 /// <summary>
 /// Labels in Playwrite CZ, whose lowercase letters are short and whose descenders are long, so its ink sits below the middle of its
-/// line box. Centred by their ink, they leave equal space above and below the glyphs, to within a pixel.
+/// line box, and whose "1" sits right of the middle of its advance. Centred by their ink, they leave equal space on either side of
+/// the glyphs, to within a pixel.
 /// </summary>
 // SDL_ttf opens and closes fonts on one FreeType library without a lock around closing.
 [NonParallelizable]
@@ -55,6 +56,39 @@ public sealed class LabelInkCentringTests
             Assert.That(lineBoxAbove - lineBoxBelow, Is.GreaterThan(1), "the test needs ink below the middle of the line box");
             Assert.That(Math.Abs(inkAbove - inkBelow), Is.LessThanOrEqualTo(1));
         });
+    }
+
+    // The case of issue 751: a count in a disc 20 px wide.
+    [Test]
+    public void ALabelCentredHorizontallyByItsInk_LeavesEqualSpaceLeftAndRightOfTheGlyphs()
+    {
+        Font font = _fontSystem.Load(FontPath, 14f, variations: [new FontVariation("wght", 400f)]);
+
+        (int lineBoxLeft, int lineBoxRight) = SpaceBesideInk(font, "1", 20, HorizontalTextExtent.LineBox);
+        (int inkLeft, int inkRight) = SpaceBesideInk(font, "1", 20, HorizontalTextExtent.Ink);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Math.Abs(lineBoxLeft - lineBoxRight), Is.GreaterThan(1), "the test needs ink off the middle of the line box");
+            Assert.That(Math.Abs(inkLeft - inkRight), Is.LessThanOrEqualTo(1));
+        });
+    }
+
+    // The columns between the parent's edges and the label's ink, with the label centred in the parent.
+    private static (int Left, int Right) SpaceBesideInk(Font font, string content, int parentWidth, HorizontalTextExtent extent)
+    {
+        Label label = new(font, content) { HorizontalAlignment = Alignment.Center, HorizontalExtent = extent };
+        Overlay parent = new() { Width = Sizing.Fixed(parentWidth), Height = Sizing.Fixed(40), Children = { label } };
+        UiRoot root = new();
+        // A layer fills the viewport, so the parent is a child of one.
+        root.AddLayer(new Column { Children = { parent } });
+        root.SetTargetSize(new Vector2Int(100, 100));
+        root.Update();
+
+        PaintInstruction text = root.Instructions.Single();
+        ShortRectangle ink = font.CreateTextSprite(content).InkBounds!.Value;
+        int inkLeft = text.Area.X + ink.X - parent.Bounds.X;
+        return (inkLeft, parentWidth - (inkLeft + ink.Width));
     }
 
     // The rows between the parent's edges and the label's ink, with the label centred in the parent.

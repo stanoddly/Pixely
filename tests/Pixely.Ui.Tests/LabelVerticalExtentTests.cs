@@ -86,6 +86,19 @@ public class LabelVerticalExtentTests
         });
     }
 
+    // A font that cannot scale is stretched to 15 pixels, with ink rows 4 to 9 from 6 to 13.5. The bounds run from raster 15 to 30,
+    // so the 15 pixels less the ink's top and bottom leave -4.5, and the text is drawn 2.25 pixels up, rounded to 2. Rounding the
+    // ink's edges first, to 6 and 14, would leave -5 and draw it 3 pixels up.
+    [Test]
+    public void UnderAFractionalScale_AStretchedFontsInkIsNotRoundedBeforeTheShift()
+    {
+        Label label = new(new RasterisingFont(CapBand, InkRows), "Ab") { VerticalAlignment = Alignment.Center, VerticalExtent = TextExtent.Ink };
+
+        PaintInstruction text = Run(label, 1.5f).Instructions.Single();
+
+        Assert.That(text.Area.Y, Is.EqualTo(13));
+    }
+
     [TestCase(TextExtent.CapToBaseline)]
     [TestCase(TextExtent.Ink)]
     public void AFontThatCannotTell_LaysOutAndDrawsTheLineBox(TextExtent extent)
@@ -112,9 +125,9 @@ public class LabelVerticalExtentTests
         Assert.That(label.IsMeasureDirty, Is.True);
     }
 
-    // Bounds taller than the line box keep the text at their top, as with the line box, so the ink is centred on the line box.
+    // A label as tall as the box it is centred in: the ink lands on the box's middle, so the parent's integer centring adds nothing.
     [Test]
-    public void Ink_InBoundsTallerThanTheLineBox_CentresTheInkOnTheLineBox()
+    public void Ink_InBoundsTallerThanTheLineBox_CentresTheInkOnTheBounds()
     {
         Label label = new(new RasterisingFont(CapBand, InkRows), "›") { VerticalExtent = TextExtent.Ink, Height = Sizing.Fixed(ParentHeight) };
 
@@ -123,8 +136,23 @@ public class LabelVerticalExtentTests
         Assert.Multiple(() =>
         {
             Assert.That(label.Bounds.Height, Is.EqualTo(ParentHeight));
-            Assert.That(text.Area.Y + ((InkRows.Top + InkRows.Bottom) / 2.0), Is.EqualTo(label.Bounds.Y + (RasterisingFont.LineHeight / 2.0)).Within(1));
+            Assert.That(text.Area.Y + ((InkRows.Top + InkRows.Bottom) / 2.0), Is.EqualTo(label.Bounds.Y + (ParentHeight / 2.0)).Within(1));
         });
+    }
+
+    // Padding of 2 on top and 6 below puts the content box's middle 2 pixels above the bounds' middle.
+    [Test]
+    public void Ink_WithUnevenPadding_CentresTheInkOnTheContentBox()
+    {
+        Label label = new(new RasterisingFont(CapBand, InkRows), "›")
+        {
+            VerticalAlignment = Alignment.Center, VerticalExtent = TextExtent.Ink, Padding = new Thickness(0, 2, 0, 6)
+        };
+
+        PaintInstruction text = Run(label, 1f).Instructions.Single();
+        double contentMiddle = label.Bounds.Y + 2 + (RasterisingFont.LineHeight / 2.0);
+
+        Assert.That(text.Area.Y + ((InkRows.Top + InkRows.Bottom) / 2.0), Is.EqualTo(contentMiddle).Within(1));
     }
 
     // A glyph above the ascent moves its line, and so the band, down: the label must not keep the old text's band.
@@ -165,6 +193,43 @@ public class LabelVerticalExtentTests
         Assert.Multiple(() =>
         {
             Assert.That(label.Bounds.Y, Is.EqualTo(21), "the bounds are wholly below the viewport");
+            Assert.That(font.SpriteCount, Is.EqualTo(1));
+        });
+    }
+
+    // The text is drawn in the content box, as a child is laid out in it: padding of 3 on the left and 2 on top move the line box,
+    // and the cap band's top, by as much.
+    [TestCase(TextExtent.LineBox, 0)]
+    [TestCase(TextExtent.CapToBaseline, 3)]
+    public void WithPadding_TheTextIsDrawnInTheContentBox(TextExtent extent, int bandTop)
+    {
+        Label label = new(new RasterisingFont(CapBand, InkRows), "Ab") { VerticalExtent = extent, Padding = new Thickness(3, 2, 0, 0) };
+
+        PaintInstruction text = Run(label, 1f).Instructions.Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(text.Area.X, Is.EqualTo(label.Bounds.X + 3));
+            Assert.That(text.Area.Y, Is.EqualTo(label.Bounds.Y + 2 - bandTop));
+        });
+    }
+
+    // A label 60 pixels tall starting 30 above the viewport has its ink centred on the viewport's top edge, more than twice the line
+    // box's height below its own top.
+    [Test]
+    public void ATallLabelStartingAboveTheClip_WhoseCentredTextIsInIt_IsRasterised()
+    {
+        RasterisingFont font = new(CapBand, InkRows);
+        Label label = new(font, "Ab") { VerticalExtent = TextExtent.Ink, Height = Sizing.Fixed(60), Margin = new Thickness(0, -30, 0, 0) };
+        UiRoot root = new();
+        root.AddLayer(new Column { Children = { label } });
+        root.SetTargetSize(new Vector2Int(100, 20));
+
+        root.Update();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(label.Bounds.Y, Is.EqualTo(-30));
             Assert.That(font.SpriteCount, Is.EqualTo(1));
         });
     }
