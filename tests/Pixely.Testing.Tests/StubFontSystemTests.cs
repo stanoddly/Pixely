@@ -85,6 +85,34 @@ public class StubFontSystemTests
         });
     }
 
+    [TestCase("Score", 11)]
+    [TestCase("ab\ncde", 22)]
+    public void MeasureCapBand_IsTheWholeLineBox(string text, int height)
+    {
+        using StubFontSystem fontSystem = new(glyphWidth: 6, lineHeight: 11);
+        Font font = fontSystem.Load("fonts/a.ttf", 14);
+
+        Assert.That(font.MeasureCapBand(text), Is.EqualTo(new TextBand(0, height)));
+    }
+
+    [Test]
+    public void MeasureCapBand_OfEmptyText_IsNull()
+    {
+        using StubFontSystem fontSystem = new();
+
+        Assert.That(fontSystem.Load("fonts/a.ttf", 14).MeasureCapBand(""), Is.Null);
+    }
+
+    [Test]
+    public void CreateTextSprite_InkBounds_AreTheWholeSprite()
+    {
+        using StubFontSystem fontSystem = new(glyphWidth: 6, lineHeight: 11);
+
+        TextSpriteAsset sprite = fontSystem.Load("fonts/a.ttf", 14).CreateTextSprite("Score");
+
+        Assert.That(sprite.InkBounds, Is.EqualTo(sprite.ImageRegion));
+    }
+
     [Test]
     public void CreateTextSprite_OfEmptyText_Throws()
     {

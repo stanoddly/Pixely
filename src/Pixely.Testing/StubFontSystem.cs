@@ -67,7 +67,9 @@ public sealed class StubFontSystem : IFontSystem
     /// <summary>
     /// Returns the sprite created before for the same text and font, or a new one on a blank texture of the text's measured size, in
     /// the format of Pixely's font system. As there, the sprite's texture is borrowed, so disposing it does nothing, and empty text
-    /// throws <see cref="PixelyException"/>, as SDL_ttf cannot rasterize it.
+    /// throws <see cref="PixelyException"/>, as SDL_ttf cannot rasterize it. Its <see cref="TextSpriteAsset.InkBounds"/> are the whole
+    /// sprite, so a label centred by its ink draws as one centred by its line box, unless a parent shorter than the line box clamps
+    /// the label: then the line box is centred on the bounds. Text of only line breaks has no ink.
     /// </summary>
     public TextSpriteAsset CreateTextSprite(string text, Font font)
     {
@@ -85,7 +87,9 @@ public sealed class StubFontSystem : IFontSystem
             Texture backingTexture = _gpuDevice.CreateTexture(new ShortSize(Math.Max(size.Width, (ushort)1), Math.Max(size.Height, (ushort)1)), TextureFormat.R8G8B8A8UnormSrgb,
                 TextureUsage.Sampler);
             BorrowedTexture borrowedTexture = new(backingTexture);
-            textSprite = new TextSprite(new TextSpriteAsset(borrowedTexture, new ShortRectangle(0, 0, size.Width, size.Height)), borrowedTexture, backingTexture);
+            ShortRectangle imageRegion = new(0, 0, size.Width, size.Height);
+            ShortRectangle? inkBounds = size.Width == 0 ? null : imageRegion;
+            textSprite = new TextSprite(new TextSpriteAsset(borrowedTexture, imageRegion) { InkBounds = inkBounds }, borrowedTexture, backingTexture);
             _textSprites[(text, font)] = textSprite;
         }
 
@@ -101,6 +105,17 @@ public sealed class StubFontSystem : IFontSystem
         ArgumentNullException.ThrowIfNull(text);
         ThrowIfNotLoaded(font);
         return Measure(text, font.Scale);
+    }
+
+    /// <summary>
+    /// The whole measured line box, so a label trimmed to its cap band lays out and draws as one that is not. Null for empty text, as
+    /// in Pixely's font system.
+    /// </summary>
+    TextBand? IFontSystem.MeasureCapBand(string text, Font font)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ThrowIfNotLoaded(font);
+        return text.Length == 0 ? null : new TextBand(0, Measure(text, font.Scale).Height);
     }
 
     /// <summary>

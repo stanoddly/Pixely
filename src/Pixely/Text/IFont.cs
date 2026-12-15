@@ -12,6 +12,13 @@ public interface IFont
     /// <summary>The size <paramref name="text"/> would rasterise to, without rasterising it.</summary>
     ShortSize Measure(string text);
 
+    /// <summary>
+    /// The cap band of <paramref name="text"/>: from the first line's cap height, the top of its capital letters, to the last line's
+    /// baseline, as CSS <c>text-box-edge: cap alphabetic</c> trims a line. Like <see cref="Measure"/>, it does not rasterise. Null when
+    /// the font has no cap height, or for empty text.
+    /// </summary>
+    TextBand? MeasureCapBand(string text) => null;
+
     /// <summary>Rasterises <paramref name="text"/>. Needs a device; layout must not call it.</summary>
     TextSpriteAsset CreateTextSprite(string text);
 

@@ -181,6 +181,26 @@ Write a custom `ILayout` when allocation is the thing that differs. `ILayoutHost
 
 `Label`, `Button`, `Image`, `TextBox`, `NumberBox<T>`, `ClipBorder` and `ScrollView` are the built-in leaves and wrappers. Everything else is composition: a panel is an `Element` with a `Background` and a `Layout`.
 
+A `Label` centres its line box by default, and a font that draws its glyphs low in that box makes the text look low. `Label.VerticalExtent` chooses which part of the text the label lays out and aligns ([fonts.md](fonts.md#line-box-cap-band-and-ink) describes the three):
+
+```csharp
+// Buttons side by side in a toolbar: each box is trimmed to the capitals and the baseline, so the capitals sit in the middle of
+// each button, and the buttons' words share a baseline.
+Label save = new("Save") { VerticalExtent = TextExtent.CapToBaseline, VerticalAlignment = Alignment.Center };
+
+// A menu item alone in its row, and a pager arrow: each label centres its ink, so the item and the button centre what they draw.
+Label item = new("Vylepšení") { VerticalExtent = TextExtent.Ink, VerticalAlignment = Alignment.Center };
+Label next = new("›") { VerticalExtent = TextExtent.Ink, VerticalAlignment = Alignment.Center };
+```
+
+- `LineBox`, the default, lays out the line box and draws the text in it.
+- `CapToBaseline` trims the label's height to the cap band, as CSS `text-box-trim` does, and draws the band's top on the bounds' top. Neighbouring labels in one font keep their baselines in line, so use it for words in Latin, Cyrillic or Greek, whose capitals the font's cap height measures. Under a smooth scale the band comes from the font at the scale, as the text's size does.
+- `Ink` keeps the line box in layout, because the ink is known only once the text is rasterised. It draws the text shifted so that the middle of its ink lands on the middle of the line box. A parent shorter than the line box clamps the label's bounds, as a 32 px menu item does for Playwrite CZ's 36 px line, and then the ink lands on the middle of the bounds. Bounds taller than the line box, from a fixed or growing height, keep the line box at their top, as `LineBox` does.
+- With `Ink`, labels side by side sit on different baselines when one word has descenders and the other none. So use it for a label alone in its row, such as a menu item or a pager arrow. It works for any script, because it needs no metric from the font.
+- In a font with short lowercase letters and long descenders, such as Playwrite CZ, a word such as "Vylepšení" still looks low with `CapToBaseline`, because the band centres the capitals. `Ink` centres such a word.
+- With either, accents, ascenders, descenders or the shifted text can reach outside the label's bounds, so a parent that clips, such as `ClipBorder`, can cut them.
+- A font without a cap height, such as a bitmap font, or a sprite without ink, lays out and draws as `LineBox`.
+
 Backgrounds are `Drawable`s — `SolidDrawable`, `SpriteDrawable`, `NinePatchDrawable`, `BorderDrawable` — and are painted before the element's clip is pushed, so `ClipsContent` clips children and content, never the element's own background. `BorderDrawable` takes a colour, a `Thickness` and an optional inner `Drawable` to fill what is left, so a border around a nine-patch is one drawable rather than two nested elements. It clamps its own edges: a thickness wider than the element paints an outline that swallows it rather than one that spills outside.
 
 A custom element overrides `MeasureContent` and `PaintContent`. Drawing content and having children are independent — `MeasureContent` can measure intrinsic content against `MeasureChildren` — so set `MaxChildCount` only to say what the element actually accepts. `Divider` below sets zero because it is a leaf, not because it paints:

@@ -104,6 +104,13 @@ public class Font : IFont, IDisposable
     /// </summary>
     public ShortSize Measure(string text) => _fontSystem.MeasureTextSprite(text, this);
 
+    /// <inheritdoc cref="IFont.MeasureCapBand"/>
+    /// <remarks>
+    /// The cap height is the font's OpenType <c>OS/2</c> <c>sCapHeight</c> at its size. The band is null for a font without that value
+    /// or one that cannot scale, such as a bitmap font. A line whose glyphs rise above the ascent is drawn lower, and the band follows it.
+    /// </remarks>
+    public TextBand? MeasureCapBand(string text) => _fontSystem.MeasureCapBand(text, this);
+
     internal unsafe void FreeFontData()
     {
         if (_fontData != null)
