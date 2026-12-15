@@ -26,6 +26,7 @@ public sealed class Label : Element
     private TextRole _role = TextRole.Body;
     private TextEmphasis _emphasis = TextEmphasis.Normal;
     private TextExtent _verticalExtent = TextExtent.LineBox;
+    private HorizontalTextExtent _horizontalExtent = HorizontalTextExtent.LineBox;
     private TextSpriteAsset? _sprite;
     private IFont? _spriteFont;
     private TextBand? _capBand;
@@ -117,6 +118,16 @@ public sealed class Label : Element
     }
 
     /// <summary>
+    /// Which horizontal part of the text the label aligns: its line box, by default, or its ink, for a label alone in its box. Layout
+    /// keeps the line box's width either way. See <see cref="HorizontalTextExtent"/>.
+    /// </summary>
+    public HorizontalTextExtent HorizontalExtent
+    {
+        get => _horizontalExtent;
+        set => SetPaintProperty(ref _horizontalExtent, value);
+    }
+
+    /// <summary>
     /// How much this text stands out, resolved against the style. Ignored inside a control that
     /// colours its own content — a <see cref="Button"/> — since what a button's text looks like is
     /// the button's answer to give.
@@ -185,7 +196,7 @@ public sealed class Label : Element
 
         // Text is rasterised on first paint, so a label scrolled out of view is culled before the
         // sprite exists rather than after the renderer would have dropped the quad. The sprite sits
-        // at the bounds' origin, or near it, and may overflow them, so the test is against the text's own size.
+        // at the content box's origin, or near it, and may overflow it, so the test is against the text's own size.
         if (IsCulled(font, context.CurrentClip))
         {
             return;
@@ -195,35 +206,49 @@ public sealed class Label : Element
         // at the size they are shown at rather than stretched from the logical one.
         TextRaster text = TextRaster.Resolve(context, font);
         TextSpriteAsset sprite = ResolveSprite(text.Font);
-        int top = context.ToRasterY(Bounds.Y);
-        int y = top + ResolveSpriteOffset(text, sprite, context.ToRasterY(Bounds.Y + Bounds.Height) - top);
-        text.Draw(context, sprite, context.ToRasterX(Bounds.X), y, ResolvedColor);
-    }
+        // The text is drawn in the content box, the bounds less the padding, as a child is laid out in it.
+        Rectangle box = Padding.Deflate(Bounds);
+        int x = context.ToRasterX(box.X);
+        int y = context.ToRasterY(box.Y);
 
-    // How far below the bounds' top the sprite is drawn, in raster pixels.
-    private int ResolveSpriteOffset(TextRaster text, TextSpriteAsset sprite, int boundsHeight)
-    {
-        switch (_verticalExtent)
+        if (_verticalExtent == TextExtent.CapToBaseline)
         {
-            // The box was trimmed to the band, so the band's top goes on the bounds' top.
-            case TextExtent.CapToBaseline:
-                return text.ToRaster(-(ResolveCapBand(text.Font)?.Top ?? 0));
+            // The box was trimmed to the band, so the band's top goes on the content box's top.
+            y += text.ToRaster(-(ResolveCapBand(text.Font)?.Top ?? 0));
+        }
 
-            // The ink's middle goes on the line box's middle, or on the bounds' middle when a parent shorter than the line box clamped
-            // them: the line box then hangs below the bounds, and its middle would put the ink low in the parent. Bounds taller than
-            // the line box, from a fixed or growing height, keep the text at their top, as with the line box, and keep the sprite
-            // within the rectangle culling tests. Half away from zero, so a shift up rounds as the same shift down.
-            case TextExtent.Ink when sprite.InkBounds is ShortRectangle ink:
+        // The ink's middle goes on the middle of the content box, whatever its size: a parent smaller than the line box clamps the
+        // bounds, and a fixed, growing, percent or stretched size is how a label fills the box it is centred in, such as a count
+        // filling its disc.
+        if (sprite.InkBounds is ShortRectangle ink)
+        {
+            // The ink's edges where the sprite is drawn, unrounded: a sprite stretched to a fractional scale puts them between raster
+            // pixels, and rounding them before the shift could round the shift a pixel the wrong way.
+            double stretchX = text.ToRaster(sprite.Size.X) / (double)sprite.Size.X;
+            double stretchY = text.ToRaster(sprite.Size.Y) / (double)sprite.Size.Y;
+
+            if (_horizontalExtent == HorizontalTextExtent.Ink)
             {
-                int height = Math.Min(boundsHeight, text.ToRaster(sprite.Size.Y));
-                int inkTop = text.ToRaster(ink.Y);
-                int inkBottom = text.ToRaster(ink.Y + ink.Height);
-                return (int)Math.Round((height - inkTop - inkBottom) / 2.0, MidpointRounding.AwayFromZero);
+                int left = context.ToRasterX(box.X);
+                x = left + CentringOffset(context.ToRasterX(box.X + box.Width) - left, ink.X * stretchX, (ink.X + ink.Width) * stretchX);
             }
 
-            default:
-                return 0;
+            if (_verticalExtent == TextExtent.Ink)
+            {
+                int top = context.ToRasterY(box.Y);
+                y = top + CentringOffset(context.ToRasterY(box.Y + box.Height) - top, ink.Y * stretchY, (ink.Y + ink.Height) * stretchY);
+            }
         }
+
+        text.Draw(context, sprite, x, y, ResolvedColor);
+    }
+
+    // How far from the box's start the sprite is drawn, in raster pixels, so that the ink running from inkStart to inkEnd in the
+    // sprite is centred in a box of the given length. Rounded once, half away from zero, so a shift one way rounds as the same shift
+    // the other way.
+    private static int CentringOffset(int boxLength, double inkStart, double inkEnd)
+    {
+        return (int)Math.Round((boxLength - inkStart - inkEnd) / 2.0, MidpointRounding.AwayFromZero);
     }
 
     // Kept per font, so a repaint does not shape the text again.
@@ -246,13 +271,23 @@ public sealed class Label : Element
             return false;
         }
 
-        Rectangle drawn = new(Bounds.X, Bounds.Y, _lineBoxSize.X, _lineBoxSize.Y);
+        int width = _lineBoxSize.X;
+        int height = _lineBoxSize.Y;
+        Rectangle box = Padding.Deflate(Bounds);
+        Rectangle drawn = new(box.X, box.Y, width, height);
 
-        // Trimmed to its cap band or centred by its ink, the line box moves less than its own height from the bounds' top. Grown by
-        // that rather than computed, because the ink is not known before rasterising.
+        // Centred by its ink, the sprite starts between half the content box's length less the line box's and half the content box's
+        // length from the content box's start, as the ink lies inside the sprite. Trimmed to its cap band, it starts less than its
+        // own height above the content box. So the sprite stays within the content box, or the line box when larger, grown by the
+        // line box on each side. Grown rather than computed, because the ink is not known before rasterising.
+        if (_horizontalExtent == HorizontalTextExtent.Ink)
+        {
+            drawn = drawn with { X = box.X - width, Width = Math.Max(box.Width, width) + (2 * width) };
+        }
+
         if (_verticalExtent != TextExtent.LineBox)
         {
-            drawn = new Rectangle(drawn.X, drawn.Y - drawn.Height, drawn.Width, drawn.Height * 3);
+            drawn = drawn with { Y = box.Y - height, Height = Math.Max(box.Height, height) + (2 * height) };
         }
 
         Rectangle visible = clip.Intersect(drawn);

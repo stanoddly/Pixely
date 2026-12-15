@@ -193,13 +193,26 @@ Label item = new("Vylepšení") { VerticalExtent = TextExtent.Ink, VerticalAlign
 Label next = new("›") { VerticalExtent = TextExtent.Ink, VerticalAlignment = Alignment.Center };
 ```
 
-- `LineBox`, the default, lays out the line box and draws the text in it.
-- `CapToBaseline` trims the label's height to the cap band, as CSS `text-box-trim` does, and draws the band's top on the bounds' top. Neighbouring labels in one font keep their baselines in line, so use it for words in Latin, Cyrillic or Greek, whose capitals the font's cap height measures. Under a smooth scale the band comes from the font at the scale, as the text's size does.
-- `Ink` keeps the line box in layout, because the ink is known only once the text is rasterised. It draws the text shifted so that the middle of its ink lands on the middle of the line box. A parent shorter than the line box clamps the label's bounds, as a 32 px menu item does for Playwrite CZ's 36 px line, and then the ink lands on the middle of the bounds. Bounds taller than the line box, from a fixed or growing height, keep the line box at their top, as `LineBox` does.
+- `LineBox`, the default, lays out the line box and draws the text in it, at the top of the label's content box: its bounds less its padding.
+- `CapToBaseline` trims the label's height to the cap band, as CSS `text-box-trim` does, and draws the band's top on the content box's top. Neighbouring labels in one font keep their baselines in line, so use it for words in Latin, Cyrillic or Greek, whose capitals the font's cap height measures. Under a smooth scale the band comes from the font at the scale, as the text's size does.
+- `Ink` keeps the line box in layout, because the ink is known only once the text is rasterised. It draws the text shifted so that the middle of its ink lands on the middle of the label's content box. Without a size of its own, the label is as tall as the line box, so the ink lands on the line box's middle. A parent shorter than the line box clamps the label, as a 32 px menu item does for Playwrite CZ's 36 px line, and a `Fixed`, `Grow` or `Percent` height or `Alignment.Stretch` makes it taller. Either way the ink lands on the middle of the content box.
 - With `Ink`, labels side by side sit on different baselines when one word has descenders and the other none. So use it for a label alone in its row, such as a menu item or a pager arrow. It works for any script, because it needs no metric from the font.
 - In a font with short lowercase letters and long descenders, such as Playwrite CZ, a word such as "Vylepšení" still looks low with `CapToBaseline`, because the band centres the capitals. `Ink` centres such a word.
 - With either, accents, ascenders, descenders or the shifted text can reach outside the label's bounds, so a parent that clips, such as `ClipBorder`, can cut them.
 - A font without a cap height, such as a bitmap font, or a sprite without ink, lays out and draws as `LineBox`.
+
+A `Label` centred in a box centres its line box across, too, and a glyph whose ink sits off-centre in its advance looks off-centre in the box. `Label.HorizontalExtent` chooses which part of the text the label aligns across:
+
+```csharp
+// A count in a disc 20 px wide: the label fills the disc, and its "1" is centred on the disc rather than its advance.
+Label count = new("1") { HorizontalExtent = HorizontalTextExtent.Ink, Width = Sizing.Fixed(20), Height = Sizing.Fixed(20), VerticalExtent = TextExtent.Ink };
+```
+
+- `LineBox`, the default, draws the text at the left of the label's content box.
+- `Ink` keeps the line box's width in layout and draws the text shifted so that the middle of its ink lands on the middle of the label's content box, as the vertical `Ink` does. A parent narrower than the line box clamps the label, and a `Fixed`, `Grow` or `Percent` width or `Alignment.Stretch` makes it wider.
+- Use it for a label alone in its box, such as a count in a disc or a badge, or an icon glyph in a square button. Text in a row with other text keeps `LineBox`, because the space between words depends on the advances.
+- The text is drawn on whole pixels, so an ink whose width differs in parity from the box's lands half a pixel off: a 5 px wide "1" in a 20 px disc. A parent centring a label narrower than itself rounds its position down, which can add another half pixel. A label that fills its box, as above, avoids that one.
+- In Playwrite CZ at 14 px and wght 400, "1" measures 8 px wide with its ink from column 2 to 8, so centred by its line box it sits 1 px right of the middle.
 
 Backgrounds are `Drawable`s — `SolidDrawable`, `SpriteDrawable`, `NinePatchDrawable`, `BorderDrawable` — and are painted before the element's clip is pushed, so `ClipsContent` clips children and content, never the element's own background. `BorderDrawable` takes a colour, a `Thickness` and an optional inner `Drawable` to fill what is left, so a border around a nine-patch is one drawable rather than two nested elements. It clamps its own edges: a thickness wider than the element paints an outline that swallows it rather than one that spills outside.
 

@@ -68,8 +68,8 @@ public sealed class StubFontSystem : IFontSystem
     /// Returns the sprite created before for the same text and font, or a new one on a blank texture of the text's measured size, in
     /// the format of Pixely's font system. As there, the sprite's texture is borrowed, so disposing it does nothing, and empty text
     /// throws <see cref="PixelyException"/>, as SDL_ttf cannot rasterize it. Its <see cref="TextSpriteAsset.InkBounds"/> are the whole
-    /// sprite, so a label centred by its ink draws as one centred by its line box, unless a parent shorter than the line box clamps
-    /// the label: then the line box is centred on the bounds. Text of only line breaks has no ink.
+    /// sprite, so a label centred by its ink centres its line box on its content box, which matches one centred by its line box when
+    /// the content box starts at the bounds' start and is the line box's size. Text of only line breaks has no ink.
     /// </summary>
     public TextSpriteAsset CreateTextSprite(string text, Font font)
     {

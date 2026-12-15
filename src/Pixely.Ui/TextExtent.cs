@@ -16,9 +16,9 @@ public enum TextExtent
 
     /// <summary>
     /// The pixels the text draws. The label keeps its line box in layout, because the ink is known only once the text is
-    /// rasterised, and draws the text shifted so that the middle of its ink lands on the middle of the line box, or of the bounds
-    /// when a parent shorter than the line box clamps them. For a label alone in its row, such as a menu item or a pager arrow
-    /// "›", which shares no baseline with its neighbours, and for text in any script.
+    /// rasterised, and draws the text shifted so that the middle of its ink lands on the middle of the label's content box, whatever
+    /// its height. For a label alone in its row, such as a menu item or a pager arrow "›", which shares no baseline with its
+    /// neighbours, and for text in any script.
     /// </summary>
     Ink
 }
