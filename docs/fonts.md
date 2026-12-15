@@ -111,6 +111,27 @@ Font large = body.GetScaled(1.5f)!;
 
 `Font.Measure` accounts for the style. Bold text measures wider, and underlined or struck-through text measures taller when the line would fall below the font's normal height. The sprite from `Font.CreateTextSprite` has the measured size.
 
+## Line box, cap band and ink
+
+Text has three vertical extents. Measured with Pixely for Playwrite CZ at 18 px and wght 400, in pixels from the top of the line box, with each one's middle in brackets:
+
+| Text | Line box | Cap band | Ink |
+|---|---|---|---|
+| "Save" | 0 to 35 (17.5) | 8 to 26 (17) | 8 to 27 (17.5) |
+| "Vylepšení" | 0 to 36 (18) | 8 to 26 (17) | 7 to 36 (21.5) |
+
+- The line box is what `Measure` returns and the sprite of `CreateTextSprite` covers: each line's ascent and descent, as the font reserves them. Its height is that of the whole text measured as one line, or the font's line spacing when that is larger, plus the line spacing for each further line. So a glyph above the ascent or below the descent, on any line, makes the box taller. "Vylepšení" is 36 px tall, because its descender reaches 1 px below the descent.
+- The cap band runs from the first line's cap height, the top of its capital letters, to the last line's baseline. `IFont.MeasureCapBand` returns it as a `TextBand`, in pixels from the top of the line box, without rasterising. It is the band CSS keeps with `text-box-edge: cap alphabetic`.
+- The ink is the pixels the text draws. `TextSpriteAsset.InkBounds` holds them, relative to the sprite's top left corner, and is null when the text draws nothing, such as only spaces.
+
+Playwrite's capitals sit in the middle of its line box, so "Save" is centred whichever extent a label uses. Its lowercase letters are short and its descenders long, so "Vylepšení" centred by its line box looks 3.5 px low. The cap band does not change that, because it centres the capitals. A `Label` can centre its ink instead, see `Label.VerticalExtent` in ui.md.
+
+- The cap height is the font's OpenType `OS/2` `sCapHeight` at its size, as CSS Inline Layout 3 defines it, so it is the same for every text in the font, and a feature such as `c2sc` does not change it. It can differ by 1 px from the hinted "H" the renderer draws.
+- CSS defines the cap height for Latin, Cyrillic and Greek, the scripts with capitals. A font for another script can set `sCapHeight` too: Noto Sans Arabic sets 714 units of 1000, so Arabic text in it gets a band measured from Latin capitals. So the band suits text in those three scripts, and the ink suits any script.
+- `MeasureCapBand` returns null for a font without that value, or one that cannot scale, such as a bitmap font. Pixely does not guess one from an "H" or the ascent: a bitmap font's "H" reaches to the top of its glyph cell, and a font for another script may have no "H" at all.
+- It also returns null for empty text, and for an `IFont` of an application's own that does not override it.
+- A glyph above the ascent, such as "Ǻ" in Cantarell at 18 px, moves its line down by the overflow, and the band moves with it.
+
 ## Where the settings come from
 
-Stock SDL_ttf has no API for variations, features or letter spacing. XDL, the patched SDL that Pixely is built on, adds `XDL_SetFontVariations`, `XDL_SetFontFeatures` and `XDL_SetFontCharSpacing` to SDL_ttf, and Pixely calls them once when it loads a font. A scaled font takes them through `TTF_CopyFont`, and Pixely sets its letter spacing again for the scale. They work wherever Pixely runs, the browser included.
+Stock SDL_ttf has no API for variations, features or letter spacing, nor for the cap band. XDL, the patched SDL that Pixely is built on, adds `XDL_SetFontVariations`, `XDL_SetFontFeatures` and `XDL_SetFontCharSpacing` to SDL_ttf, and Pixely calls them once when it loads a font. It also adds `XDL_GetStringCapBandWrapped`, which `MeasureCapBand` calls, because SDL_ttf reports neither the cap height nor where it draws each line's baseline. A scaled font takes them through `TTF_CopyFont`, and Pixely sets its letter spacing again for the scale. They work wherever Pixely runs, the browser included.

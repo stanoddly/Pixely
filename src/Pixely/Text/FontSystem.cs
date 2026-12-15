@@ -11,7 +11,9 @@ namespace Pixely.Text;
 internal class FontSystem: IFontSystem, IUpdatable
 {
     // The cache owns the backing texture. Weak handles reuse its asset and track consumers that retain the Texture independently of the TextSpriteAsset.
-    private readonly record struct CachedTextSprite(WeakReference<TextSpriteAsset> TextSprite, WeakReference<BorrowedTexture> BorrowedTexture, Texture BackingTexture);
+    // The ink bounds are kept with the texture, because an asset rebuilt from it cannot scan the pixels again.
+    private readonly record struct CachedTextSprite(WeakReference<TextSpriteAsset> TextSprite, WeakReference<BorrowedTexture> BorrowedTexture, Texture BackingTexture,
+        ShortRectangle? InkBounds);
 
     private readonly GpuMemorySystem _gpuMemorySystem;
     private readonly ContentSource _contentSource;
@@ -189,7 +191,7 @@ internal class FontSystem: IFontSystem, IUpdatable
                 }
 
                 ShortSize cachedSize = cachedTexture.Size;
-                TextSpriteAsset textSprite = new(cachedTexture, new ShortRectangle(0, 0, cachedSize.Width, cachedSize.Height));
+                TextSpriteAsset textSprite = new(cachedTexture, new ShortRectangle(0, 0, cachedSize.Width, cachedSize.Height)) { InkBounds = cached.InkBounds };
                 cached.TextSprite.SetTarget(textSprite);
                 return textSprite;
             }
@@ -200,13 +202,14 @@ internal class FontSystem: IFontSystem, IUpdatable
         Pointer<SDL_Surface> surface = RenderTextToSurface(text, font);
         try
         {
-            Texture backingTexture = CreateTextureFromSurface(surface);
+            (Texture backingTexture, ShortRectangle? inkBounds) = CreateTextureFromSurface(surface, font.RasterizationMode == FontRasterizationMode.Lcd);
             BorrowedTexture borrowedTexture = new BorrowedTexture(backingTexture);
             ShortSize size = borrowedTexture.Size;
             ShortRectangle imageRegion = new(0, 0, size.Width, size.Height);
-            TextSpriteAsset textSprite = new(borrowedTexture, imageRegion);
+            TextSpriteAsset textSprite = new(borrowedTexture, imageRegion) { InkBounds = inkBounds };
 
-            _textSpriteCache[cacheKey] = new CachedTextSprite(new WeakReference<TextSpriteAsset>(textSprite), new WeakReference<BorrowedTexture>(borrowedTexture), backingTexture);
+            _textSpriteCache[cacheKey] = new CachedTextSprite(new WeakReference<TextSpriteAsset>(textSprite), new WeakReference<BorrowedTexture>(borrowedTexture), backingTexture,
+                inkBounds);
 
             return textSprite;
         }
@@ -230,6 +233,24 @@ internal class FontSystem: IFontSystem, IUpdatable
         }
 
         return new ShortSize((ushort)width, (ushort)height);
+    }
+
+    TextBand? IFontSystem.MeasureCapBand(string text, Font font)
+    {
+        int top = 0;
+        int bottom = 0;
+        using NullTerminatedUtf8 utf8Text = new NullTerminatedUtf8(text);
+        unsafe
+        {
+            // It fails where TTF_GetStringSizeWrapped does, for empty text, which MeasureTextSprite measures as 0 x 0 rather
+            // than throwing.
+            if (!XDL_GetStringCapBandWrapped(font.TtfFont, utf8Text.Span, 0, 0, &top, &bottom))
+            {
+                return null;
+            }
+        }
+
+        return new TextBand(top, bottom);
     }
 
     private Pointer<SDL_Surface> RenderTextToSurface(string text, Font font)
@@ -322,7 +343,7 @@ internal class FontSystem: IFontSystem, IUpdatable
         };
     }
 
-    private Texture CreateTextureFromSurface(Pointer<SDL_Surface> surface)
+    private (Texture Texture, ShortRectangle? InkBounds) CreateTextureFromSurface(Pointer<SDL_Surface> surface, bool coverageInColor)
     {
         unsafe
         {
@@ -353,13 +374,52 @@ internal class FontSystem: IFontSystem, IUpdatable
                 RawImage image = new RawImage(data, size, PixelFormat.Rgba8888);
                 Texture texture = _gpuMemorySystem.CreateTexture(image);
 
-                return texture;
+                return (texture, FindInkBounds(data, width, height, coverageInColor));
             }
             finally
             {
                 SDL_DestroySurface(convertedSurface);
             }
         }
+    }
+
+    /// <summary>
+    /// The smallest rectangle holding every pixel of <paramref name="rgba"/> that the text covers, or null when there is none, as for
+    /// text of only spaces. A pixel is covered when its alpha is not 0, or, with <paramref name="coverageInColor"/>, when its red, green
+    /// or blue is not 0: SDL_ttf's LCD mode keeps its coverage per subpixel in the color and leaves alpha 0, while the other modes
+    /// fill the color of uncovered pixels too.
+    /// </summary>
+    private static ShortRectangle? FindInkBounds(ReadOnlySpan<byte> rgba, int width, int height, bool coverageInColor)
+    {
+        int left = width;
+        int right = -1;
+        int top = height;
+        int bottom = -1;
+        for (int y = 0; y < height; y++)
+        {
+            ReadOnlySpan<byte> row = rgba.Slice(y * width * 4, width * 4);
+            for (int x = 0; x < width; x++)
+            {
+                ReadOnlySpan<byte> pixel = row.Slice(x * 4, 4);
+                bool covered = coverageInColor ? (pixel[0] | pixel[1] | pixel[2]) != 0 : pixel[3] != 0;
+                if (!covered)
+                {
+                    continue;
+                }
+
+                left = Math.Min(left, x);
+                right = Math.Max(right, x);
+                top = Math.Min(top, y);
+                bottom = y;
+            }
+        }
+
+        if (bottom < 0)
+        {
+            return null;
+        }
+
+        return new ShortRectangle((short)left, (short)top, (ushort)(right - left + 1), (ushort)(bottom - top + 1));
     }
 
     public int UpdateOrder => UpdateOrders.Maintenance;

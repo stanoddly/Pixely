@@ -15,5 +15,11 @@ public interface IFontSystem: IDisposable
     /// </summary>
     internal Font? GetScaled(Font font, float factor) => null;
 
+    /// <summary>
+    /// The cap band of <paramref name="text"/> in <paramref name="font"/>, see <see cref="IFont.MeasureCapBand"/>. Null when this font
+    /// system cannot tell. Internal with a default, so an outside implementation of this interface keeps compiling.
+    /// </summary>
+    internal TextBand? MeasureCapBand(string text, Font font) => null;
+
     void ReleaseFont(Font font);
 }

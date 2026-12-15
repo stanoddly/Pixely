@@ -10,8 +10,11 @@ namespace Pixely.Ui;
 /// </summary>
 internal readonly record struct TextRaster(IFont Font, float PixelScale, TextureFilter Filter)
 {
-    /// <summary>A length in the font's pixels, in raster pixels.</summary>
-    internal int ToRaster(int length) => PixelScale == 1f ? length : (int)Math.Floor((length * (double)PixelScale) + 0.5);
+    /// <summary>
+    /// A length in the font's pixels, in raster pixels, rounded half away from zero, so a negative offset rounds as its positive
+    /// counterpart does.
+    /// </summary>
+    internal int ToRaster(int length) => PixelScale == 1f ? length : (int)Math.Round(length * (double)PixelScale, MidpointRounding.AwayFromZero);
 
     /// <summary>How wide <paramref name="text"/> is in raster pixels.</summary>
     internal int Width(string text) => text.Length == 0 ? 0 : ToRaster(Font.Measure(text).Width);
@@ -45,6 +48,23 @@ internal readonly record struct TextRaster(IFont Font, float PixelScale, Texture
         // round up to a phantom logical pixel.
         ShortSize scaledSize = scaled.Measure(text);
         return new Vector2Int((int)Math.Ceiling(scaledSize.Width / (double)scale), (int)Math.Ceiling(scaledSize.Height / (double)scale));
+    }
+
+    /// <summary>
+    /// How tall the cap band of <paramref name="text"/> is in logical pixels when it is drawn at <paramref name="scale"/>, by the
+    /// rule of <see cref="MeasureLogical"/>. Null when the font cannot tell.
+    /// </summary>
+    internal static int? MeasureLogicalCapBandHeight(IFont font, string text, float scale)
+    {
+        IFont? scaled = scale == 1f ? null : font.GetScaled(scale);
+
+        if (scaled == null)
+        {
+            return font.MeasureCapBand(text)?.Height;
+        }
+
+        TextBand? band = scaled.MeasureCapBand(text);
+        return band == null ? null : (int)Math.Ceiling(band.Value.Height / (double)scale);
     }
 
     /// <summary>What <paramref name="context"/> rasterises text in <paramref name="font"/> with.</summary>
