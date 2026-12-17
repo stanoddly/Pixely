@@ -135,7 +135,7 @@ public class GpuMemorySystem: ICopyPass
     /// Creates a sampled texture with <paramref name="format"/>, <see cref="TextureFormat.R8G8B8A8Unorm"/> for data or
     /// <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> for color, from 4-byte R, G, B, A pixels. With
     /// <paramref name="generateMipmaps"/> it has the full chain of mipmaps down to 1 x 1, which the GPU generates from the image
-    /// when <see cref="Submit"/> submits the upload, see docs/textures.md. It is then also a color target.
+    /// when <see cref="Submit"/> submits the upload, see docs/textures.md. A chain of more than one level makes it also a color target.
     /// A sampler reads past the first level only up to its <see cref="SamplerConfig.MaxLod"/>.
     /// </summary>
     public Texture CreateTexture(Image image, TextureFormat format, bool generateMipmaps)

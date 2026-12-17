@@ -177,7 +177,7 @@ public class MipmapTests
 
     // A side of 65535 has 16 levels, so the last is level 15.
     [Test]
-    public void Trilinear_ReadsEveryLevel()
+    public void Trilinear_AllowsEveryLevel_AndOtherwiseMatchesLinear()
     {
         Assert.Multiple(() =>
         {
