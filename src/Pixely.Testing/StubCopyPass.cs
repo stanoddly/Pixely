@@ -27,5 +27,6 @@ internal sealed class StubCopyPass : CopyPass
 
     internal override void EndCore()
     {
+        _commandBuffer.OnCopyPassEnded();
     }
 }

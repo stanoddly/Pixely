@@ -34,6 +34,18 @@ public interface ICopyPass: IDisposable
 
     Texture CreateTexture(Image image);
     Texture CreateTexture(Image image, TextureFormat format);
+
+    /// <summary>
+    /// Creates a sampled <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> texture, with the full chain of mipmaps when
+    /// <paramref name="generateMipmaps"/> is true. See <see cref="GpuMemorySystem.CreateTexture(Image, TextureFormat, bool)"/>.
+    /// </summary>
+    Texture CreateTexture(Image image, bool generateMipmaps);
+
+    /// <summary>
+    /// Creates a sampled texture with <paramref name="format"/>, with the full chain of mipmaps when
+    /// <paramref name="generateMipmaps"/> is true. See <see cref="GpuMemorySystem.CreateTexture(Image, TextureFormat, bool)"/>.
+    /// </summary>
+    Texture CreateTexture(Image image, TextureFormat format, bool generateMipmaps);
     TextureArray CreateTextureArray(ReadOnlySpan<Image> images);
     TextureArray CreateTextureArray(ReadOnlySpan<Image> images, TextureFormat format);
 }

@@ -98,4 +98,11 @@ public record SamplerConfig(
         AddressModeV: SamplerAddressMode.ClampToEdge,
         AddressModeW: SamplerAddressMode.ClampToEdge
     );
+
+    /// <summary>
+    /// <see cref="Linear"/> that reads every mip level, blending the two nearest, for a texture created with generated mipmaps.
+    /// <see cref="Linear"/> and <see cref="PixelArt"/> keep <see cref="MaxLod"/> at 0, which reads only the first level.
+    /// </summary>
+    // 1000 is Vulkan's VK_LOD_CLAMP_NONE, past the last level of any texture.
+    public static readonly SamplerConfig Trilinear = Linear with { MaxLod = 1000f };
 }

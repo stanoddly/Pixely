@@ -122,7 +122,7 @@ public abstract class GpuDevice : IDisposable
             }
         }
 
-        Pointer<SDL_GPUTexture> handle = CreateTextureCore(TextureType.TwoD, size, 1, format, usage, sampleCount);
+        Pointer<SDL_GPUTexture> handle = CreateTextureCore(TextureType.TwoD, size, 1, 1, format, usage, sampleCount);
 
         Texture texture = new UserTexture(this, handle, size, format, usage, sampleCount);
         _textures.Add(texture);
@@ -325,7 +325,7 @@ public abstract class GpuDevice : IDisposable
     internal abstract bool IsSampleCountSupportedCore(TextureFormat format, SampleCount sampleCount);
     internal abstract CommandBuffer AcquireCommandBufferCore();
     internal abstract Pointer<SDL_GPUSampler> CreateSamplerCore(SamplerConfig config);
-    internal abstract Pointer<SDL_GPUTexture> CreateTextureCore(TextureType type, ShortSize size, uint layerCount, TextureFormat format, TextureUsage usage, SampleCount sampleCount);
+    internal abstract Pointer<SDL_GPUTexture> CreateTextureCore(TextureType type, ShortSize size, uint layerCount, uint levelCount, TextureFormat format, TextureUsage usage, SampleCount sampleCount);
     // A storage buffer's stride is the size of its element, which Direct3D 12 needs for a StructuredBuffer<T> slot; any other buffer passes 0.
     internal abstract Pointer<SDL_GPUBuffer> CreateBufferCore(SDL_GPUBufferUsageFlags usage, uint sizeInBytes, uint stride);
     internal abstract Pointer<SDL_GPUTransferBuffer> CreateUploadTransferBufferCore(uint sizeInBytes);

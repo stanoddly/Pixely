@@ -207,7 +207,7 @@ public sealed class StubGpuDevice : GpuDevice
     // Creation does not refuse a format the options leave out. A game picks its fallback through IsTextureFormatSupported
     // before it creates the texture, which the options do narrow, and the formats SDL itself refuses differ per driver, GPU and
     // OS, so no stub could mirror them.
-    internal override Pointer<SDL_GPUTexture> CreateTextureCore(TextureType type, ShortSize size, uint layerCount, TextureFormat format, TextureUsage usage, SampleCount sampleCount)
+    internal override Pointer<SDL_GPUTexture> CreateTextureCore(TextureType type, ShortSize size, uint layerCount, uint levelCount, TextureFormat format, TextureUsage usage, SampleCount sampleCount)
     {
         Pointer<SDL_GPUTexture> texture = NextHandle<SDL_GPUTexture>();
         lock (_lock)

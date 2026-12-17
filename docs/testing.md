@@ -76,7 +76,7 @@ A `StubWindow` is a window without a platform, on one display of 1024 × 768 at 
 ## What is recorded
 
 - `SubmittedCommandBuffers`: every submitted `StubCommandBuffer`, oldest first, until `ClearSubmittedCommandBuffers()`. Besides the frames this includes the command buffers `GpuMemorySystem` submits its uploads with. A cancelled command buffer is not submitted; it has `IsCancelled`.
-- A `StubCommandBuffer` holds its `RenderPasses`, `ComputePasses` and `Blits` in recording order.
+- A `StubCommandBuffer` holds its `RenderPasses`, `ComputePasses` and `Blits` in recording order, and in `MipmapGenerations` the textures `GpuMemorySystem.Submit()` generated mipmaps for: those created with `generateMipmaps` since the last submit and not disposed before it (`docs/textures.md`).
 - A `StubRenderPass` holds its `ColorTargets`, `ColorTargetSettings`, `ResolveTextures` (one per color target, null for none), `DepthBuffer`, `DepthBufferSettings` and `Draws`.
 - A `StubDraw` holds the state current when it was recorded: the pipeline, the vertex buffers, sampler bindings and storage buffers by slot, the index buffer of an indexed draw, the vertex, index and instance counts, the scissor clipped to the pass's target (null when the pass never set one) and the stencil reference. `ReadVertexUniform<T>(slot)` and `ReadFragmentUniform<T>(slot)` return the value pushed last before the draw and throw when nothing was pushed or its size is not that of `T`. A slot bound earlier in the pass and not bound again keeps its binding, as on the GPU.
 - A `StubComputePass` holds its read-write bindings and `Dispatches`; a `StubDispatch` holds the pipeline, the group counts or the indirect buffer, the bindings by slot, and `ReadUniform<T>(slot)`.
@@ -85,7 +85,7 @@ Only calls that pass Pixely's validation are recorded, and a call that fails it 
 
 ## Contents
 
-The stub keeps what is uploaded. An upload reaches the contents when its command buffer is submitted, which `GpuMemorySystem.Submit()` and every frame do, and is dropped when it is cancelled. `ReadVertexBuffer`, `ReadStorageBuffer` and `ReadIndexBuffer` return the buffer's current `Size` elements from its start, 16-bit indices widened to `uint`. `ReadTexture(texture, layer)` returns the layer's uploaded bytes, or zeros for a layer nothing was uploaded to, such as a color target; `SubmitAndDownloadTexture` returns the same. Reading a released resource throws `ObjectDisposedException`.
+The stub keeps what is uploaded. An upload reaches the contents when its command buffer is submitted, which `GpuMemorySystem.Submit()` and every frame do, and is dropped when it is cancelled. `ReadVertexBuffer`, `ReadStorageBuffer` and `ReadIndexBuffer` return the buffer's current `Size` elements from its start, 16-bit indices widened to `uint`. `ReadTexture(texture, layer)` returns the layer's uploaded bytes, or zeros for a layer nothing was uploaded to, such as a color target; `SubmitAndDownloadTexture` returns the same. Both read the first mip level: the stub generates no others. Reading a released resource throws `ObjectDisposedException`.
 
 ## Options
 
