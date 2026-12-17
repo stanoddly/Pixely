@@ -15,6 +15,10 @@ public class GpuMemorySystem: ICopyPass
     private CommandBuffer? _commandBuffer;
     private CopyPass? _copyPass;
 
+    // Textures created with mipmaps since the last submit. SDL generates mipmaps outside of any pass, and the copy pass stays
+    // open until the submit, so the submit generates them once it has ended the copy pass.
+    private readonly List<Texture> _texturesToGenerateMipmapsFor = new();
+
     public GpuMemorySystem(GpuDevice gpuDevice) : this(gpuDevice, false)
     {
     }
@@ -118,6 +122,33 @@ public class GpuMemorySystem: ICopyPass
         return GetOrCreateCopyPass().CreateTexture(image, format);
     }
 
+    /// <summary>
+    /// Creates a sampled <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> texture from 4-byte R, G, B, A pixels, with the full
+    /// chain of mipmaps when <paramref name="generateMipmaps"/> is true. See <see cref="CreateTexture(Image, TextureFormat, bool)"/>.
+    /// </summary>
+    public Texture CreateTexture(Image image, bool generateMipmaps)
+    {
+        return CreateTexture(image, TextureFormat.R8G8B8A8UnormSrgb, generateMipmaps);
+    }
+
+    /// <summary>
+    /// Creates a sampled texture with <paramref name="format"/>, <see cref="TextureFormat.R8G8B8A8Unorm"/> for data or
+    /// <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> for color, from 4-byte R, G, B, A pixels. With
+    /// <paramref name="generateMipmaps"/> it has the full chain of mipmaps down to 1 x 1, which the GPU generates from the image
+    /// when <see cref="Submit"/> submits the upload, see docs/textures.md. A chain of more than one level makes it also a color target.
+    /// A sampler reads past the first level only up to its <see cref="SamplerConfig.MaxLod"/>.
+    /// </summary>
+    public Texture CreateTexture(Image image, TextureFormat format, bool generateMipmaps)
+    {
+        Texture texture = GetOrCreateCopyPass().CreateTexture(image, format, generateMipmaps);
+        if (texture.LevelCount > 1)
+        {
+            _texturesToGenerateMipmapsFor.Add(texture);
+        }
+
+        return texture;
+    }
+
     /// <summary>Creates a sampled <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> texture array, one layer per image.</summary>
     public TextureArray CreateTextureArray(ReadOnlySpan<Image> images)
     {
@@ -141,6 +172,8 @@ public class GpuMemorySystem: ICopyPass
             _commandBuffer.Cancel();
             _commandBuffer = null;
         }
+
+        _texturesToGenerateMipmapsFor.Clear();
 
         _uploadTransferBuffer.Dispose();
     }
@@ -180,6 +213,23 @@ public class GpuMemorySystem: ICopyPass
         _copyPass = null;
         CommandBuffer commandBuffer = _commandBuffer;
         _commandBuffer = null;
+
+        // The list goes with the command buffer, which cannot be submitted again, so a failure does not leave a texture for the
+        // next submit to generate a second time. A texture disposed since its creation has no handle left to generate.
+        try
+        {
+            foreach (Texture texture in _texturesToGenerateMipmapsFor)
+            {
+                if (!texture.IsDisposed)
+                {
+                    commandBuffer.GenerateMipmaps(texture);
+                }
+            }
+        }
+        finally
+        {
+            _texturesToGenerateMipmapsFor.Clear();
+        }
 
 #if !BROWSER
         // The fence signals once the uploads have finished, so the frame submitted after this cannot start before them.

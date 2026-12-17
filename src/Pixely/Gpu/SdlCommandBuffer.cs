@@ -48,7 +48,7 @@ internal sealed class SdlCommandBuffer : CommandBuffer
     }
 
 #if !BROWSER
-    internal override void SubmitAndDownloadTextureCore(Texture texture, byte[] pixels)
+    internal override void SubmitAndDownloadTextureCore(Texture texture, uint level, ShortSize levelSize, byte[] pixels)
     {
         unsafe
         {
@@ -68,7 +68,7 @@ internal sealed class SdlCommandBuffer : CommandBuffer
 
             try
             {
-                SDL_GPUTextureRegion source = new SDL_GPUTextureRegion { texture = texture.SdlGpuTexture, w = texture.Size.Width, h = texture.Size.Height, d = 1 };
+                SDL_GPUTextureRegion source = new SDL_GPUTextureRegion { texture = texture.SdlGpuTexture, mip_level = level, w = levelSize.Width, h = levelSize.Height, d = 1 };
                 SDL_GPUTextureTransferInfo destination = new SDL_GPUTextureTransferInfo { transfer_buffer = transferBuffer };
 
                 SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(Pointer);
@@ -237,6 +237,11 @@ internal sealed class SdlCommandBuffer : CommandBuffer
             SdlError.ThrowOnNull(sdlCopyPass);
             return new SdlCopyPass(_gpuDevice, sdlCopyPass, transferBuffer);
         }
+    }
+
+    internal override void GenerateMipmapsCore(Texture texture)
+    {
+        SDL_GenerateMipmapsForGPUTexture(Pointer, texture.SdlGpuTexture);
     }
 
     internal override void BlitTexturesCore(Texture source, Texture destination)

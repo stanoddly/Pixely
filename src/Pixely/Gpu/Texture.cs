@@ -15,7 +15,10 @@ public abstract class Texture: IDisposable, IGpuMemorySized
     public TextureUsage Usage { get; }
     public SampleCount SampleCount { get; }
 
-    internal Texture(Pointer<SDL_GPUTexture> sdlGpuTexture, ShortSize size, TextureFormat format, long sizeInBytes, TextureUsage usage, SampleCount sampleCount = SampleCount.Count1)
+    /// <summary>The number of mip levels: 1, or the full chain down to 1 x 1 for a texture created with generated mipmaps.</summary>
+    public ushort LevelCount { get; }
+
+    internal Texture(Pointer<SDL_GPUTexture> sdlGpuTexture, ShortSize size, TextureFormat format, long sizeInBytes, TextureUsage usage, SampleCount sampleCount = SampleCount.Count1, ushort levelCount = 1)
     {
         SdlGpuTexture = sdlGpuTexture;
         Size = size;
@@ -23,6 +26,7 @@ public abstract class Texture: IDisposable, IGpuMemorySized
         SizeInBytes = sizeInBytes;
         Usage = usage;
         SampleCount = sampleCount;
+        LevelCount = levelCount;
     }
 
     public Vector4 CalculateTextureRegionUVs(ShortRectangle sourceRectangle, SpriteFlip flip = SpriteFlip.None)
@@ -68,10 +72,22 @@ public class UserTexture: Texture
     private readonly GpuDevice _gpuDevice;
 
     // Every sample is stored, so a multisampled texture takes that many times the memory. SampleCount's values are SDL's, the base-2 logarithm of the count.
-    internal UserTexture(GpuDevice gpuDevice, Pointer<SDL_GPUTexture> sdlGpuTexture, ShortSize size, TextureFormat format, TextureUsage usage, SampleCount sampleCount = SampleCount.Count1)
-        : base(sdlGpuTexture, size, format, format.CalculateSizeInBytes(size.Width, size.Height) << (int)sampleCount, usage, sampleCount)
+    internal UserTexture(GpuDevice gpuDevice, Pointer<SDL_GPUTexture> sdlGpuTexture, ShortSize size, TextureFormat format, TextureUsage usage, SampleCount sampleCount = SampleCount.Count1, ushort levelCount = 1)
+        : base(sdlGpuTexture, size, format, CalculateSizeInBytes(format, size, levelCount) << (int)sampleCount, usage, sampleCount, levelCount)
     {
         _gpuDevice = gpuDevice;
+    }
+
+    // Each level halves the one above with each side floored at 1, so a 1024 x 1 chain takes nearly twice its first level, not 4/3.
+    private static long CalculateSizeInBytes(TextureFormat format, ShortSize size, ushort levelCount)
+    {
+        long sizeInBytes = 0;
+        for (int level = 0; level < levelCount; level++)
+        {
+            sizeInBytes += format.CalculateSizeInBytes(Math.Max(size.Width >> level, 1), Math.Max(size.Height >> level, 1));
+        }
+
+        return sizeInBytes;
     }
 
     public override void Dispose()
@@ -84,7 +100,7 @@ public class UserTexture: Texture
 internal sealed class BorrowedTexture : Texture
 {
     internal BorrowedTexture(Texture backingTexture)
-        : base(backingTexture.SdlGpuTexture, backingTexture.Size, backingTexture.Format, backingTexture.SizeInBytes, backingTexture.Usage, backingTexture.SampleCount)
+        : base(backingTexture.SdlGpuTexture, backingTexture.Size, backingTexture.Format, backingTexture.SizeInBytes, backingTexture.Usage, backingTexture.SampleCount, backingTexture.LevelCount)
     {
     }
 

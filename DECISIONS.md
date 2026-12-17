@@ -2,6 +2,17 @@
 
 Design decisions with the constraints that decided them and their known costs, newest first.
 
+## 2026-12-17: A texture gets mipmaps when its creator asks, generated on the GPU at the next submit
+
+`ITextureLoader.Load` and `GpuMemorySystem.CreateTexture` take `generateMipmaps`, which gives the texture the full chain down to 1 x 1 and has SDL's `SDL_GenerateMipmapsForGPUTexture` fill it from the image (`docs/textures.md`).
+
+- Mipmaps are opt-in, not the default. A sprite is usually a region of an atlas, and a mipmap of an atlas blends neighbouring sprites (see 2026-11-10), and pixel art sampled with `Nearest` never needs one. A default would also cost every texture more memory: a third more for a square texture, and nearly twice for a narrow one such as 1024 x 1.
+- The GPU generates the levels, as SDL offers on every backend, instead of the CPU downscaling the image: it needs no resampling code in Pixely, and Vulkan's blits and the sRGB views of Direct3D 12 and WebGPU average an sRGB texture in linear light.
+- SDL refuses to generate mipmaps inside a pass, and `GpuMemorySystem` keeps its copy pass open from the update phase until `Submit()`. So `Submit()` ends the copy pass, generates the mipmaps of the textures created since the last submit, and submits. Ending the copy pass at each creation and beginning another would break `SdlCopyPass`'s rule that the shared transfer buffer cycles only on the first write of a submission, at offset 0.
+- SDL computed each level's size as `size >> level` without flooring it at 1, so the last levels of a non-square texture stayed undefined on Vulkan and WebGPU and read NaN coordinates on Direct3D 12. XDL fixed it (stanoddly/XDL#54) rather than Pixely stopping the chain at the narrow side, which would drop the smallest levels.
+
+Cost: the texture is also a color target, which SDL requires to generate mipmaps. `SamplerConfig.MaxLod` defaults to 0, and the `Linear` and `PixelArt` presets keep it there, so a game must raise it, for example with `SamplerConfig.Trilinear`, or the levels are never read. Raising it in `Linear` would change what existing games sample. Texture arrays get no mipmaps, because the WebGPU backend generates them only for 2D textures. Metal's `generateMipmapsForTexture` does not document whether it averages an sRGB texture in linear light, and it is untested. The stub device records which textures got mipmaps but fills no level beyond the first.
+
 ## 2026-12-14: A label can trim its box to the cap band or centre its ink
 
 `Label.VerticalExtent` chooses what a label lays out (`docs/ui.md`). `CapToBaseline` trims the measured height to the band from the first line's cap height to the last line's baseline, and `Ink` keeps the line box and shifts the drawn text so that the ink's middle lands on the middle of the label's content box (`docs/fonts.md`). `Label.HorizontalExtent` does the same across with `Ink`.

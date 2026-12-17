@@ -6,8 +6,8 @@ using static XdlSharp.Xdl;
 namespace Pixely.Testing;
 
 /// <summary>
-/// A command buffer of a <see cref="StubGpuDevice"/>: it keeps the passes and blits recorded into it, in order. Uploads into it
-/// reach the device's contents when it is submitted, and are dropped when it is cancelled.
+/// A command buffer of a <see cref="StubGpuDevice"/>: it keeps the passes, blits and mipmap generations recorded into it, in
+/// order. Uploads into it reach the device's contents when it is submitted, and are dropped when it is cancelled.
 /// </summary>
 public sealed class StubCommandBuffer : CommandBuffer
 {
@@ -16,6 +16,8 @@ public sealed class StubCommandBuffer : CommandBuffer
     private readonly List<StubComputePass> _computePasses = new();
     private readonly List<StubBlit> _blits = new();
     private readonly List<StubUpload> _uploads = new();
+    private readonly List<Texture> _mipmapGenerations = new();
+    private bool _isCopyPassOpen;
 
     internal StubCommandBuffer(StubGpuDevice gpuDevice)
     {
@@ -27,6 +29,13 @@ public sealed class StubCommandBuffer : CommandBuffer
     public IReadOnlyList<StubComputePass> ComputePasses => _computePasses;
 
     public IReadOnlyList<StubBlit> Blits => _blits;
+
+    /// <summary>
+    /// The textures whose mipmaps were generated, in order: <see cref="GpuMemorySystem.Submit"/> records one for each texture
+    /// it created with mipmaps since the last submit. The stub fills no level: <see cref="StubGpuDevice.ReadTexture"/> reads
+    /// the first.
+    /// </summary>
+    public IReadOnlyList<Texture> MipmapGenerations => _mipmapGenerations;
 
     public bool IsSubmitted { get; private set; }
 
@@ -55,8 +64,15 @@ public sealed class StubCommandBuffer : CommandBuffer
         return new GpuFence(_gpuDevice, _gpuDevice.NextHandle<SDL_GPUFence>());
     }
 
-    internal override void SubmitAndDownloadTextureCore(Texture texture, byte[] pixels)
+    // The stub fills no level but the first, so a download of another would read zeros that a GPU would not.
+    internal override void SubmitAndDownloadTextureCore(Texture texture, uint level, ShortSize levelSize, byte[] pixels)
     {
+        if (level != 0)
+        {
+            CancelCore();
+            throw new NotSupportedException("The stub device does not generate mipmaps, so it can download only the first level.");
+        }
+
         SubmitCore();
         _gpuDevice.ReadTexture(texture).CopyTo(pixels.AsSpan());
     }
@@ -86,7 +102,25 @@ public sealed class StubCommandBuffer : CommandBuffer
         return computePass;
     }
 
-    internal override CopyPass BeginCopyPassCore(UploadTransferBuffer transferBuffer) => new StubCopyPass(_gpuDevice, this);
+    internal override CopyPass BeginCopyPassCore(UploadTransferBuffer transferBuffer)
+    {
+        _isCopyPassOpen = true;
+        return new StubCopyPass(_gpuDevice, this);
+    }
+
+    internal void OnCopyPassEnded() => _isCopyPassOpen = false;
+
+    // Unlike a pass begun inside another, this is refused: only GpuMemorySystem generates mipmaps, so it checks Pixely's own
+    // order, which SDL would otherwise catch only in debug mode (CHECK_ANY_PASS_IN_PROGRESS in SDL_GenerateMipmapsForGPUTexture).
+    internal override void GenerateMipmapsCore(Texture texture)
+    {
+        if (_isCopyPassOpen)
+        {
+            throw new InvalidOperationException("Mipmaps cannot be generated while a copy pass is open.");
+        }
+
+        _mipmapGenerations.Add(texture);
+    }
 
     internal override void BlitTexturesCore(Texture source, Texture destination) => _blits.Add(new StubBlit(source, destination));
 

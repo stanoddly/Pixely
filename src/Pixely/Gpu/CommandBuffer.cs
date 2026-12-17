@@ -37,6 +37,13 @@ public abstract class CommandBuffer: IDisposable
     [UnsupportedOSPlatform("browser")]
     public Image SubmitAndDownloadTexture(Texture texture)
     {
+        return SubmitAndDownloadTexture(texture, 0);
+    }
+
+    // One mip level of the first layer, for the tests of generated mipmaps.
+    [UnsupportedOSPlatform("browser")]
+    internal Image SubmitAndDownloadTexture(Texture texture, uint level)
+    {
         ArgumentNullException.ThrowIfNull(texture);
         ThrowIfDisposed();
         texture.ThrowIfDisposed();
@@ -48,17 +55,20 @@ public abstract class CommandBuffer: IDisposable
             throw new ArgumentException($"A texture with {texture.SampleCount} cannot be downloaded. Resolve it into a texture with one sample and download that.", nameof(texture));
         }
 
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(level, texture.LevelCount);
+
+        ShortSize levelSize = new((ushort)Math.Max(texture.Size.Width >> (int)level, 1), (ushort)Math.Max(texture.Size.Height >> (int)level, 1));
         PixelFormat pixelFormat = texture.Format.ToPixelFormat();
-        long layerSizeInBytes = texture.Format.CalculateSizeInBytes(texture.Size.Width, texture.Size.Height);
+        long layerSizeInBytes = texture.Format.CalculateSizeInBytes(levelSize.Width, levelSize.Height);
         if (layerSizeInBytes > int.MaxValue)
         {
-            throw new NotSupportedException($"A {texture.Size.Width}x{texture.Size.Height} {texture.Format} layer is too large to download into one array.");
+            throw new NotSupportedException($"A {levelSize.Width}x{levelSize.Height} {texture.Format} layer is too large to download into one array.");
         }
 
         byte[] pixels = new byte[layerSizeInBytes];
         _isFinished = true;
-        SubmitAndDownloadTextureCore(texture, pixels);
-        return new RawImage(pixels, texture.Size, pixelFormat);
+        SubmitAndDownloadTextureCore(texture, level, levelSize, pixels);
+        return new RawImage(pixels, levelSize, pixelFormat);
 #endif
     }
 
@@ -258,6 +268,13 @@ public abstract class CommandBuffer: IDisposable
             ReadOnlySpan<StorageBufferReadWriteBinding>.Empty);
     }
 
+    // GpuMemorySystem calls it for the textures it created with mipmaps, once their copy pass has ended.
+    internal void GenerateMipmaps(Texture texture)
+    {
+        ThrowIfDisposed();
+        GenerateMipmapsCore(texture);
+    }
+
     private static StorageBufferElementSizes BuildStorageBufferElementSizes(ReadOnlySpan<StorageBufferReadWriteBinding> buffers)
     {
         StorageBufferElementSizes sizes = default;
@@ -345,9 +362,9 @@ public abstract class CommandBuffer: IDisposable
     internal abstract void SubmitCore();
     internal abstract GpuFence SubmitAndAcquireFenceCore();
 #if !BROWSER
-    // Records the download, submits, waits and fills pixels with the texture's first layer. A failure before the submit
-    // cancels the command buffer.
-    internal abstract void SubmitAndDownloadTextureCore(Texture texture, byte[] pixels);
+    // Records the download, submits, waits and fills pixels with the level of the texture's first layer. A failure before the
+    // submit cancels the command buffer.
+    internal abstract void SubmitAndDownloadTextureCore(Texture texture, uint level, ShortSize levelSize, byte[] pixels);
 #endif
     internal abstract void PushVertexUniformDataCore(uint slot, ReadOnlySpan<byte> data);
     internal abstract void PushFragmentUniformDataCore(uint slot, ReadOnlySpan<byte> data);
@@ -360,6 +377,8 @@ public abstract class CommandBuffer: IDisposable
     // The copy pass GpuMemorySystem records its uploads into. The transfer buffer outlives the pass, see UploadTransferBuffer.
     internal abstract CopyPass BeginCopyPassCore(UploadTransferBuffer transferBuffer);
     internal abstract void BlitTexturesCore(Texture source, Texture destination);
+    // Fills every level of the texture below the first from the one above it. SDL refuses it inside any pass.
+    internal abstract void GenerateMipmapsCore(Texture texture);
     internal abstract void CancelCore();
 }
 

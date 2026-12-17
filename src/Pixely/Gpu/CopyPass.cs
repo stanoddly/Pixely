@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Pixely.Content;
@@ -194,13 +195,24 @@ internal abstract class CopyPass
 
     public Texture CreateTexture(Image image, TextureFormat format)
     {
+        return CreateTexture(image, format, false);
+    }
+
+    // With mipmaps the texture gets the full chain down to 1 x 1, and the image fills only the first level: the caller has the
+    // rest generated once this copy pass has ended, since SDL generates mipmaps outside of any pass.
+    public Texture CreateTexture(Image image, TextureFormat format, bool generateMipmaps)
+    {
         ValidateImageFormat(format);
         ValidateImage(image, nameof(image));
 
         ReadOnlySpan<byte> imageData = image.Data;
         (ushort width, ushort height) = image.Size;
 
-        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoD, image.Size, 1, format, TextureUsage.Sampler, SampleCount.Count1);
+        ushort levelCount = generateMipmaps ? (ushort)(BitOperations.Log2(Math.Max(width, height)) + 1) : (ushort)1;
+        // SDL renders or blits each level from the one above it, so it refuses a texture that is not also a color target.
+        TextureUsage usage = levelCount > 1 ? TextureUsage.Sampler | TextureUsage.ColorTarget : TextureUsage.Sampler;
+
+        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoD, image.Size, 1, levelCount, format, usage, SampleCount.Count1);
 
         try
         {
@@ -212,7 +224,7 @@ internal abstract class CopyPass
             throw;
         }
 
-        Texture texture = new UserTexture(_gpuDevice, sdlGpuTexture, (width, height), format, TextureUsage.Sampler);
+        Texture texture = new UserTexture(_gpuDevice, sdlGpuTexture, (width, height), format, usage, SampleCount.Count1, levelCount);
         _gpuDevice.RegisterTexture(texture);
         return texture;
     }
@@ -247,7 +259,7 @@ internal abstract class CopyPass
         (ushort width, ushort height) = size;
         uint layerCount = (uint)images.Length;
 
-        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoDArray, size, layerCount, format, TextureUsage.Sampler, SampleCount.Count1);
+        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoDArray, size, layerCount, 1, format, TextureUsage.Sampler, SampleCount.Count1);
 
         try
         {

@@ -113,7 +113,7 @@ internal sealed class SdlGpuDevice : GpuDevice
         }
     }
 
-    internal override Pointer<SDL_GPUTexture> CreateTextureCore(TextureType type, ShortSize size, uint layerCount, TextureFormat format, TextureUsage usage, SampleCount sampleCount)
+    internal override Pointer<SDL_GPUTexture> CreateTextureCore(TextureType type, ShortSize size, uint layerCount, uint levelCount, TextureFormat format, TextureUsage usage, SampleCount sampleCount)
     {
         unsafe
         {
@@ -125,7 +125,7 @@ internal sealed class SdlGpuDevice : GpuDevice
                 width = size.Width,
                 height = size.Height,
                 layer_count_or_depth = layerCount,
-                num_levels = 1,
+                num_levels = levelCount,
                 sample_count = (SDL_GPUSampleCount)sampleCount
             };
 

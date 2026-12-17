@@ -54,6 +54,7 @@
     <Project Path="tutorials/Pixely.Tutorials.DepthOnly/Pixely.Tutorials.DepthOnly.csproj" />
     <Project Path="tutorials/Pixely.Tutorials.Multisampling/Pixely.Tutorials.Multisampling.csproj" />
     <Project Path="tutorials/Pixely.Tutorials.SkinnedModel/Pixely.Tutorials.SkinnedModel.csproj" />
+    <Project Path="tutorials/Pixely.Tutorials.Mipmaps/Pixely.Tutorials.Mipmaps.csproj" />
     <Project Path="tutorials/Pixely.Tutorials.Logging/Pixely.Tutorials.Logging.csproj" />
     <Project Path="tutorials/Pixely.Tutorials.Triangle/Pixely.Tutorials.Triangle.csproj" />
     <Project Path="tutorials/Pixely.Tutorials.Browser/Pixely.Tutorials.Browser.csproj" />
