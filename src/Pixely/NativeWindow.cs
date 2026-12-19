@@ -68,6 +68,7 @@ public abstract class NativeWindow : Window
     public override bool TryGetDisplay([NotNullWhen(true)] out Display? display)
     {
         DisplayService.ThrowIfNotMainThread();
+        ObjectDisposedException.ThrowIf(SdlWindow.IsNull, this);
         SDL_DisplayID displayId;
         unsafe
         {
