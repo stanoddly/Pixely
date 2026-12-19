@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Pixely.Content;
 using Pixely.Gpu;
 using Pixely.Headless;
@@ -28,7 +29,12 @@ internal sealed class FixedWindow : Window
 
     internal float Scale { get; set; }
 
-    public override Display Display => throw new NotSupportedException();
+    // On no display, as while the only monitor is disconnected.
+    public override bool TryGetDisplay([NotNullWhen(true)] out Display? display)
+    {
+        display = null;
+        return false;
+    }
 
     public override Size<uint> Size
     {

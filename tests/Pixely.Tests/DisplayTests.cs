@@ -121,6 +121,14 @@ public class DisplayTests
     }
 
     [Test]
+    public void WindowDisplay_WithNoDisplayConnected_Throws()
+    {
+        Window window = new FixedWindow(default);
+
+        Assert.Throws<PixelyException>(() => _ = window.Display);
+    }
+
+    [Test]
     public void ScaleChanged_SdlScaleEventWithoutAChange_IsNotRaised()
     {
         ServiceProvider provider = Build(new WindowConfig(Size: (200, 100)));
