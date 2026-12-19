@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Pixely.Content;
 using Pixely.Gpu;
 
@@ -94,8 +95,17 @@ public abstract class Window : IDisposable
     /// </summary>
     public abstract float DisplayScale { get; }
 
-    /// <summary>The display SDL says the window is on: usually the one holding its centre. Main thread only.</summary>
-    public abstract Display Display { get; }
+    /// <summary>
+    /// The display SDL says the window is on: usually the one holding its centre. Main thread only. Throws a
+    /// <see cref="PixelyException"/> while no display is connected; <see cref="TryGetDisplay"/> does not.
+    /// </summary>
+    public Display Display => TryGetDisplay(out Display? display) ? display : throw new PixelyException("The window is on no display, because none is connected.");
+
+    /// <summary>
+    /// Reads <see cref="Display"/>, or returns false while no display is connected, such as for the seconds in which the only monitor
+    /// is switched off and on. Code that reads the display while the app runs uses this. Main thread only.
+    /// </summary>
+    public abstract bool TryGetDisplay([NotNullWhen(true)] out Display? display);
 
     /// <summary>
     /// Waits until the platform has applied the window's pending changes, such as a new <see cref="Size"/> or

@@ -120,6 +120,24 @@ public class DisplayTests
         Assert.Throws<PixelyException>(() => Task.Run(() => window.Display).GetAwaiter().GetResult());
     }
 
+    // SDL reports no display for a destroyed window too.
+    [Test]
+    public void TryGetDisplay_AfterDispose_ThrowsInsteadOfReportingNoDisplay()
+    {
+        Window window = GetWindow(Build(new WindowConfig(Size: (200, 100))));
+        window.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => window.TryGetDisplay(out _));
+    }
+
+    [Test]
+    public void WindowDisplay_WithNoDisplayConnected_Throws()
+    {
+        Window window = new FixedWindow(default);
+
+        Assert.Throws<PixelyException>(() => _ = window.Display);
+    }
+
     [Test]
     public void ScaleChanged_SdlScaleEventWithoutAChange_IsNotRaised()
     {

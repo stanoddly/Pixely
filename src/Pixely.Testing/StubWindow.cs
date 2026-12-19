@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Pixely.Content;
 using Pixely.Gpu;
 
@@ -50,7 +51,11 @@ public sealed class StubWindow : Window
 
     public override float DisplayScale => 1;
 
-    public override Display Display => StubDisplayService.Display;
+    public override bool TryGetDisplay([NotNullWhen(true)] out Display? display)
+    {
+        display = StubDisplayService.Display;
+        return true;
+    }
 
     public override bool Sync() => true;
 

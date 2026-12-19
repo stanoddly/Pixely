@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Pixely.Content;
@@ -64,24 +65,19 @@ public abstract class NativeWindow : Window
 
     public override float DisplayScale => ReadDisplayScale(SdlWindow);
 
-    public override Display Display
+    public override bool TryGetDisplay([NotNullWhen(true)] out Display? display)
     {
-        get
+        DisplayService.ThrowIfNotMainThread();
+        ObjectDisposedException.ThrowIf(SdlWindow.IsNull, this);
+        SDL_DisplayID displayId;
+        unsafe
         {
-            DisplayService.ThrowIfNotMainThread();
-            SDL_DisplayID displayId;
-            unsafe
-            {
-                displayId = SDL_GetDisplayForWindow(SdlWindow);
-            }
-
-            if (displayId == 0)
-            {
-                throw new PixelyException($"SDL_GetDisplayForWindow failed: {SdlError.GetError()}");
-            }
-
-            return DisplayService.Read(displayId);
+            displayId = SDL_GetDisplayForWindow(SdlWindow);
         }
+
+        // SDL falls back to the primary display, so it has no ID only when no display is connected.
+        display = displayId == 0 ? null : DisplayService.Read(displayId);
+        return display != null;
     }
 
     public override bool Sync()
