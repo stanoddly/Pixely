@@ -17,8 +17,8 @@
 
     <ItemGroup>
         <Using Include="NUnit.Framework"/>
-        <!-- The Peachy fixture is three projects of its own; the Orangey fixture compiles into this one. -->
-        <Compile Remove="Fixture\Peachy.*\**\*.cs" />
+        <!-- The Peachy fixture is three projects of its own and the library Tumble; the Orangey fixture compiles into this one. -->
+        <Compile Remove="Fixture\Peachy.*\**\*.cs;Fixture\Tumble\**\*.cs" />
     </ItemGroup>
 
     <ItemGroup>

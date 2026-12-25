@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace Pixely.Fitness;
 
 /// <summary>
-/// What a game tells the generic rules: its prefix, the namespaces it adds beyond the document's,
+/// What a game tells the generic rules: its prefix, the namespaces and the libraries it adds beyond the document's,
 /// whether it switches the hardened SHOULD off, and optionally its repository root. Everything else is
 /// derived from the prefix, see <see cref="PeachGame"/>.
 /// </summary>
@@ -14,6 +14,9 @@ public sealed record PeachArchitectureOptions(string GamePrefix)
     private static readonly ConditionalWeakTable<PeachArchitectureOptions, PeachGame> ResolvedGames = new ConditionalWeakTable<PeachArchitectureOptions, PeachGame>();
 
     public IReadOnlyList<ExtraNamespace> ExtraGameNamespaces { get; init; } = [];
+
+    // Libraries besides Pixely and .NET that Foo.Game may reference, by exact assembly name.
+    public IReadOnlyList<ExtraReference> ExtraGameReferences { get; init; } = [];
 
     // The directory holding src/Foo.Game/Foo.Game.csproj. When null, it is found by walking up from the test output directory.
     public string? RepositoryRoot { get; init; }
@@ -36,6 +39,7 @@ public sealed record PeachArchitectureOptions(string GamePrefix)
     internal string ExecutableNamespace => $"{GamePrefix}.Executable";
 
     internal IEnumerable<string> ExtraGameNamespaceNames => ExtraGameNamespaces.Select(extra => extra.Namespace);
+    internal IEnumerable<string> ExtraGameReferenceNames => ExtraGameReferences.Select(extra => extra.AssemblyName);
 
     internal PeachGame Resolved => ResolvedGames.GetValue(this, PeachGame.Resolve);
 

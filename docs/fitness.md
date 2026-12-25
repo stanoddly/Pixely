@@ -44,11 +44,13 @@ FitnessReport report = PixelyConventions.Evaluate(new PixelyConventionsOptions(g
 ```csharp
 PeachArchitectureOptions options = new PeachArchitectureOptions("Foo")
 {
-    ExtraGameNamespaces = [new ExtraNamespace("Foo.Game.Persistence", "Saving to disk is neither State nor a Mechanic")]
+    ExtraGameNamespaces = [new ExtraNamespace("Foo.Game.Persistence", "Saving to disk is neither State nor a Mechanic")],
+    ExtraGameReferences = [new ExtraReference("Some.Library", "Why the rules need it and Pixely does not provide it")]
 };
 ```
 
 - `ExtraGameNamespaces` lists namespaces the game adds to `Foo.Game` beyond the ones the document names, each with a justification.
+- `ExtraGameReferences` lists libraries besides Pixely and .NET that `Foo.Game` may reference, by exact assembly name, each with a justification. `AssemblyReferencesMatchTheGraph` reports an entry without a justification and one that `Foo.Game` does not reference. The compiler records only the assemblies the code uses, so a package that is installed but unused counts as not referenced. The other projects may not reference a listed library, except the executable, which may reference any. `StateGraphStaysInState` still rejects its types in State, and `ProjectReferencesMatchTheGraph` still rejects a `ProjectReference` to it from `Foo.Game`, so it has to be a package.
 - `MechanicsTakeStateRootThroughConstructor` is an `init` property that switches off the hardened SHOULD rule. It defaults to true.
 - `RepositoryRoot` is an `init` property for a game whose test output sits outside its repository. It is the directory holding `src/Foo.Game/Foo.Game.csproj`.
 

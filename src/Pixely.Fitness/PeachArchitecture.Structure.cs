@@ -68,7 +68,7 @@ public static partial class PeachArchitecture
     }
 
     // The arrow graph, read from the compiled assemblies rather than the project files. Executable composes, so it may pull in any
-    // package; of the game's own assemblies it may reference only the production ones.
+    // package; of the game's own assemblies it may reference only the production ones. Game may reference the libraries it lists with a reason.
     private static IReadOnlyList<string> AssemblyReferencesMatchTheGraph(PeachArchitectureOptions options)
     {
         List<string> violations = new List<string>();
@@ -77,18 +77,22 @@ public static partial class PeachArchitecture
             .Select(reference => reference.Name!)
             .Where(name => name.StartsWith(options.GamePrefix + ".", StringComparison.Ordinal) && !productionNames.Contains(name))
             .Select(name => $"{options.Executable.GetName().Name} -> {name}"));
-        Check(options.Game);
+        Check(options.Game, options.ExtraGameReferenceNames);
         foreach (Assembly output in options.OutputAssemblies.Concat(options.ActorAssemblies))
         {
-            Check(output, options.Game);
+            Check(output, [options.GameNamespace]);
         }
 
-        Check(options.Frontend, new[] { options.Game, options.Rendering, options.Audio }.Where(assembly => assembly != null).ToArray()!);
+        Check(options.Frontend, options.OutputAssemblies.Prepend(options.Game).Select(assembly => assembly.GetName().Name!));
+
+        HashSet<string> referencedByGame = options.Game.GetReferencedAssemblies().Select(reference => reference.Name!).ToHashSet(StringComparer.Ordinal);
+        violations.AddRange(options.ExtraGameReferences.Where(extra => string.IsNullOrWhiteSpace(extra.Justification)).Select(extra => $"{extra.AssemblyName}: listed in ExtraGameReferences without a justification"));
+        violations.AddRange(options.ExtraGameReferences.Where(extra => !referencedByGame.Contains(extra.AssemblyName)).Select(extra => $"{extra.AssemblyName}: listed in ExtraGameReferences but {options.GameNamespace} does not reference it"));
         return violations;
 
-        void Check(Assembly assembly, params Assembly[] allowed)
+        void Check(Assembly assembly, IEnumerable<string> allowed)
         {
-            HashSet<string> allowedNames = allowed.Select(reference => reference.GetName().Name!).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> allowedNames = allowed.ToHashSet(StringComparer.Ordinal);
             violations.AddRange(assembly.GetReferencedAssemblies()
                 .Select(reference => reference.Name!)
                 .Where(name => !allowedNames.Contains(name) && !FrameworkAssemblyPrefixes.Any(prefix => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal)))
