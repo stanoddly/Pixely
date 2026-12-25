@@ -69,6 +69,14 @@ public class KeyboardService : IKeyboardService
         _appControl = appControl;
     }
 
+    internal void ReleaseKey(Scancode scancode)
+    {
+        foreach (Keyboard keyboard in _keyboards.Values)
+        {
+            keyboard.Unset(scancode);
+        }
+    }
+
     internal void OnKeyEvent(ViewScope viewScope, SDL_KeyboardID keyboardId, Scancode scancode, VirtualKey virtualKey, bool isPressed, ulong timestamp)
     {
         ref Keyboard? keyboard = ref CollectionsMarshal.GetValueRefOrAddDefault(_keyboards, keyboardId, out bool exists);
