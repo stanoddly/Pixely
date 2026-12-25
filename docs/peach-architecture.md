@@ -47,6 +47,8 @@ Executable          ──> everything above
 - The `Foo.` prefix is omitted. Every other name in this document is a namespace in one of these,
   e.g. `Frontend.Forms`
 - An arrow is what a project MUST reference. Nothing else MAY compile against it
+- `Game` MAY also reference a library its rules need, e.g. for navigation meshes or physics, each with
+  the reason Pixely does not provide it. `Mechanics` and `Systems` use it, State MUST NOT hold its types
 - Each project sits at `src/Foo.{Part}/Foo.{Part}.csproj`
 - Only `Executable` references `Frontend`, `Ai` and `Scenario`, so they expose nothing public but
   their registrars
