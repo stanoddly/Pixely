@@ -52,6 +52,10 @@ public class EventService : IEventSource
                 }
                 else if (eventType == SDL_EventType.SDL_EVENT_KEY_UP)
                 {
+                    // SDL keeps one state per key for all keyboards and reports its release once, with ID 0 when focus is lost. The
+                    // window may already be disposed. So the key is released on every keyboard, even when no window gets the event.
+                    _keyboardService.ReleaseKey((Scancode)evt.key.scancode);
+
                     if (_windowRegistry.TryGetWindow((uint)evt.key.windowID, out Window window))
                     {
                         _keyboardService.OnKeyEvent(window.ViewScope, evt.key.which, (Scancode)evt.key.scancode, (VirtualKey)evt.key.key, evt.key.down, evt.key.timestamp);
