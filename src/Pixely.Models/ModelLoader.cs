@@ -85,6 +85,16 @@ public sealed class ModelLoader : IModelLoader
     {
         // Materials that share an image share its texture, and so do images with the same buffer view bytes, which compare equal.
         Dictionary<ReadOnlyMemory<byte>, Texture> textures = new();
+        // A shared texture gets mipmaps when any of its samplers reads past the first level.
+        HashSet<ReadOnlyMemory<byte>> imagesWithMipmaps = new();
+        foreach (MaterialData material in materialData)
+        {
+            if (material.BaseColorImage is { } imageIndex && material.BaseColorSampler.MaxLod >= 1)
+            {
+                imagesWithMipmaps.Add(images[imageIndex]);
+            }
+        }
+
         ImmutableArray<ModelMaterial>.Builder materials = ImmutableArray.CreateBuilder<ModelMaterial>(materialData.Length);
 
         foreach (MaterialData material in materialData)
@@ -97,7 +107,7 @@ public sealed class ModelLoader : IModelLoader
                 {
                     using Image image = _imageDecoder.Decode(encodedImage.Span);
                     // glTF base color textures are sRGB, so sampling returns linear values.
-                    texture = scope.Add(_gpuMemorySystem.CreateTexture(image, TextureFormat.R8G8B8A8UnormSrgb));
+                    texture = scope.Add(_gpuMemorySystem.CreateTexture(image, TextureFormat.R8G8B8A8UnormSrgb, imagesWithMipmaps.Contains(encodedImage)));
                     textures.Add(encodedImage, texture);
                 }
 

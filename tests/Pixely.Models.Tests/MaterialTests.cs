@@ -7,6 +7,9 @@ namespace Pixely.Models.Tests;
 
 public class MaterialTests
 {
+    // A side of 16,384 pixels, the most the reader accepts, halves 14 times down to 1.
+    private const float LastLevelOfTheLargestImage = 14;
+
     [Test]
     public void Read_MaterialDefaults_MatchGltf()
     {
@@ -68,7 +71,7 @@ public class MaterialTests
     }
 
     [Test]
-    public void Read_TextureWithoutSampler_RepeatsAndFiltersLinearly()
+    public void Read_TextureWithoutSampler_RepeatsAndFiltersTrilinearly()
     {
         GlbBuilder builder = AddTexturedMaterial(sampler: null);
 
@@ -76,17 +79,47 @@ public class MaterialTests
 
         Assert.That((sampler.MinFilter, sampler.MagFilter), Is.EqualTo((TextureFilter.Linear, TextureFilter.Linear)));
         Assert.That((sampler.AddressModeU, sampler.AddressModeV), Is.EqualTo((SamplerAddressMode.Repeat, SamplerAddressMode.Repeat)));
+        Assert.That(sampler.MipmapMode, Is.EqualTo(SamplerMipmapMode.Linear));
+        Assert.That(sampler.MaxLod, Is.GreaterThanOrEqualTo(LastLevelOfTheLargestImage));
     }
 
-    [TestCase(9984, TextureFilter.Nearest)]
-    [TestCase(9985, TextureFilter.Linear)]
-    [TestCase(9986, TextureFilter.Nearest)]
-    [TestCase(9729, TextureFilter.Linear)]
-    public void Read_MipmapMinFilter_UsesItsBaseFilter(int minFilter, TextureFilter expected)
+    [Test]
+    public void Read_SamplerWithoutMinFilter_MinifiesTrilinearlyAndKeepsItsMagFilter()
+    {
+        GlbBuilder builder = AddTexturedMaterial(new JsonObject { ["magFilter"] = 9728 });
+
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+
+        Assert.That((sampler.MinFilter, sampler.MagFilter, sampler.MipmapMode), Is.EqualTo((TextureFilter.Linear, TextureFilter.Nearest, SamplerMipmapMode.Linear)));
+        Assert.That(sampler.MaxLod, Is.GreaterThanOrEqualTo(LastLevelOfTheLargestImage));
+    }
+
+    [TestCase(9984, TextureFilter.Nearest, SamplerMipmapMode.Nearest)]
+    [TestCase(9985, TextureFilter.Linear, SamplerMipmapMode.Nearest)]
+    [TestCase(9986, TextureFilter.Nearest, SamplerMipmapMode.Linear)]
+    [TestCase(9987, TextureFilter.Linear, SamplerMipmapMode.Linear)]
+    public void Read_MipmapMinFilter_ReadsEveryLevelWithItsBaseFilterAndMipmapMode(int minFilter, TextureFilter expectedMinFilter, SamplerMipmapMode expectedMipmapMode)
     {
         GlbBuilder builder = AddTexturedMaterial(new JsonObject { ["minFilter"] = minFilter });
 
-        Assert.That(builder.Read().Materials[0].BaseColorSampler.MinFilter, Is.EqualTo(expected));
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+
+        Assert.That((sampler.MinFilter, sampler.MipmapMode), Is.EqualTo((expectedMinFilter, expectedMipmapMode)));
+        Assert.That(sampler.MaxLod, Is.GreaterThanOrEqualTo(LastLevelOfTheLargestImage));
+    }
+
+    // With MaxLod at 0, Vulkan and Direct3D 12 always magnify and never use the minification filter. From 0.5, the nearest level
+    // can be the second one.
+    [TestCase(9728, TextureFilter.Nearest)]
+    [TestCase(9729, TextureFilter.Linear)]
+    public void Read_MinFilterWithoutMipmaps_MinifiesFromTheFirstLevelOnly(int minFilter, TextureFilter expected)
+    {
+        GlbBuilder builder = AddTexturedMaterial(new JsonObject { ["minFilter"] = minFilter });
+
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+
+        Assert.That((sampler.MinFilter, sampler.MipmapMode), Is.EqualTo((expected, SamplerMipmapMode.Nearest)));
+        Assert.That(sampler.MaxLod, Is.GreaterThan(0f).And.LessThan(0.5f));
     }
 
     [TestCase("magFilter", 9984)]

@@ -48,5 +48,4 @@ The chain adds the size of every level. A square texture takes about 4/3 of its 
 
 - Texture arrays: `CreateTextureArray` has no `generateMipmaps`, because the WebGPU backend generates mipmaps only for 2D textures.
 - Sprites: the loaders in `docs/sprites.md` create textures without mipmaps. A sprite is usually a region of an atlas, and a mipmap of an atlas blends neighbouring sprites. A smooth UI averages the footprint instead (`docs/ui.md`).
-- glTF textures: `docs/models.md`.
 - Mipmaps of a texture a game renders to, or of a texture created with `GpuDevice.CreateTexture`.
