@@ -20,8 +20,12 @@ public class PixelyApp : IPixelyApp
     private readonly ServiceRegistry<IUpdatable> _updatables;
     private readonly StageManager _stageManager;
     private readonly IFrameTimingRecorder _frameTimingRecorder;
-#if !BROWSER
-    private readonly bool _pacesUndrawnFrames;
+#if BROWSER
+    private readonly AnimationFrameFilter _animationFrameFilter = new();
+#else
+    private readonly WindowRegistry _windowRegistry;
+    private readonly FramePacer _framePacer = new();
+    private readonly bool _pacesFrames;
 #endif
 
     internal PixelyApp(
@@ -33,7 +37,8 @@ public class PixelyApp : IPixelyApp
         ServiceRegistry<IUpdatable> updatables,
         StageManager stageManager,
         IFrameTimingRecorder frameTimingRecorder,
-        bool pacesUndrawnFrames)
+        WindowRegistry windowRegistry,
+        bool pacesFrames)
     {
         ServiceProvider = serviceProvider;
         _frameClock = frameClock;
@@ -44,7 +49,8 @@ public class PixelyApp : IPixelyApp
         _stageManager = stageManager;
         _frameTimingRecorder = frameTimingRecorder;
 #if !BROWSER
-        _pacesUndrawnFrames = pacesUndrawnFrames;
+        _windowRegistry = windowRegistry;
+        _pacesFrames = pacesFrames;
 #endif
     }
 
@@ -66,6 +72,19 @@ public class PixelyApp : IPixelyApp
     // requestAnimationFrame, calls this instead of Run, which never yields to its caller.
     public bool RunFrame()
     {
+        // Before the frame reads its events, so waiting for a target frame rate does not make input older.
+#if BROWSER
+        if (!_animationFrameFilter.ShouldDraw(_appControl.TargetFrameRate, SDL_GetTicksNS()))
+        {
+            return true;
+        }
+#else
+        if (_pacesFrames)
+        {
+            float? targetFrameRate = _appControl.TargetFrameRate;
+            _framePacer.WaitForNextFrame(targetFrameRate, targetFrameRate == null ? 0 : _windowRegistry.GetSlowestRefreshRate());
+        }
+#endif
         _frameTimingRecorder.BeginFrame();
         // start the frame before applying queued stage transitions
         _frameClock.StartFrame();
@@ -90,7 +109,7 @@ public class PixelyApp : IPixelyApp
         // sees. An event, such as the window being restored, ends the wait early and stays queued for the next frame. The
         // browser needs no wait: requestAnimationFrame paces its frames. An isolated app, headless or under test, needs none either:
         // its game time steps by a fixed amount per frame, and a test with a hidden window would otherwise wait every frame.
-        if (!drawn && _pacesUndrawnFrames)
+        if (!drawn && _pacesFrames)
         {
             unsafe
             {

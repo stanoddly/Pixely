@@ -78,6 +78,23 @@ public sealed class WindowRegistry
         return false;
     }
 
+    // One loop draws every window and waits for each one's vsync, so the slowest display limits it. 0 when no window that can be drawn
+    // has a known refresh rate.
+    internal double GetSlowestRefreshRate()
+    {
+        double slowest = 0;
+        foreach (Window window in _windows.AsReadOnlySpan())
+        {
+            double refreshRate = window.IsRenderable ? window.RefreshRate : 0;
+            if (refreshRate > 0 && (slowest == 0 || refreshRate < slowest))
+            {
+                slowest = refreshRate;
+            }
+        }
+
+        return slowest;
+    }
+
     internal void Register(Window window)
     {
         foreach (Window registeredWindow in _windows.AsReadOnlySpan())

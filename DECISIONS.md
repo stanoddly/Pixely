@@ -2,6 +2,17 @@
 
 Design decisions with the constraints that decided them and their known costs, newest first.
 
+## 2026-12-26: An app names a target frame rate, and a timer in the frame loop keeps it
+
+`AppControl.TargetFrameRate` makes `PixelyApp.RunFrame` sleep before a frame until it is due (`docs/window-rendering.md`). `FramePacer` rounds the target to a whole number of refreshes of the slowest display. In the browser, `AnimationFrameFilter` skips animation frames.
+
+- The goal is about 30 frames a second to save power, so the app names a rate, as with Unity's `Application.targetFrameRate`, not a swap interval. With an interval, the app would have to read the refresh rate and work out a value for each display.
+- The timer is in Pixely, not next to the present call in XDL. Only code there could follow the display exactly, by waiting until a frame is on screen, but each backend needs its own way, and an approximate rate does not need it (stanoddly/XDL#59).
+- Presenting a copy of the last frame on the skipped refreshes would also follow the display, but it wakes the CPU, the GPU and the compositor on every refresh, which costs power.
+- The sleep comes before the events, because a sleep after them makes input older.
+
+Cost: a refresh rate that is reported slightly wrong makes the timer drift against the display, so now and then a frame shows for one refresh too many or too few. A target that rounds to every refresh leaves the pace to vsync, so an app with a claimed window that never draws into it still spins the loop then. Input waits for the sleep to end.
+
 ## 2026-12-17: A texture gets mipmaps when its creator asks, generated on the GPU at the next submit
 
 `ITextureLoader.Load` and `GpuMemorySystem.CreateTexture` take `generateMipmaps`, which gives the texture the full chain down to 1 x 1 and has SDL's `SDL_GenerateMipmapsForGPUTexture` fill it from the image (`docs/textures.md`).

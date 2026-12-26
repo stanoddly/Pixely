@@ -324,7 +324,11 @@ hosts; an app can ship them in `Content.pk3` in the browser's file system instea
 
 A browser owns the frame loop, so `Pixely.App.BrowserHost.RunAsync(app)` takes the place of
 `app.Run()`: `pixely-host.js` calls `IPixelyApp.RunFrame()` once per `requestAnimationFrame` and
-`RunAsync` completes with 0 when it returns `false`. After the first `RunFrame()` it dispatches a
+`RunAsync` completes with 0 when it returns `false`. With `AppControl.TargetFrameRate` set, `RunFrame()`
+returns at once, without events, updates or drawing, for an animation frame that comes before the next frame is due.
+It estimates the refresh rate from the time between the calls, because SDL does not know it in a browser, so a target
+about halfway between two whole numbers of refreshes can round differently than on the desktop (see
+[Target frame rate](window-rendering.md#target-frame-rate)). After the first `RunFrame()` it dispatches a
 `pixelyfirstframe` event on `window`, so a page can remove a loading indicator once the app has
 drawn. An exception thrown by a frame rejects the loop
 and is rethrown by `RunAsync` as the original managed exception, so the generated `catch`,

@@ -51,8 +51,8 @@ Every 5 seconds of frames, or every 4096 frames if that comes first, and once mo
 
 - SDL GPU has no timestamp queries, so the swapchain wait stands in for GPU time. A long wait means the GPU or the display limits the frame rate. A long update or render means the CPU does.
 - With the upload wait on, `render` also includes waiting for the GPU to finish the frame's uploads, so a long render can mean the GPU is busy too.
-- With vsync, the frame rate snaps to the display's rate divided by a whole number, for example 60, 30 or 20 on a 60 Hz display. A frame that misses a refresh by a little takes two.
-- The frame time also includes the 16 ms wait of a frame that no window drew, and, in the browser, the time until the next animation frame.
+- With vsync, the frame rate snaps to the display's rate divided by a whole number, for example 60, 30 or 20 on a 60 Hz display. A frame that misses a refresh by a little takes two. `AppControl.TargetFrameRate` gives such a fraction on purpose (see [window-rendering.md](window-rendering.md#target-frame-rate)).
+- The frame time also includes the sleep of a target frame rate, the 16 ms wait of a frame that no window drew, and, in the browser, the time until the next animation frame.
 - In headless mode, the time the app blocks on standard input for its next command is left out of the frame and the update.
 - Only the render coordinator that `UseWindowRendering` or `UseDefaultRendering` registers measures the swapchain wait. A `RenderCoordinator<T>` an app creates itself, or a [custom render coordinator](custom-render-coordinators.md), adds its wait to `render`.
 - The report is written during the update of the frame after a period ends, so that frame's update also counts writing it.

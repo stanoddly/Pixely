@@ -52,7 +52,13 @@ internal sealed class FixedWindow : Window
 
     public override bool IsVisible => true;
 
-    public override bool IsRenderable => true;
+    public override bool IsRenderable => Renderable;
+
+    internal bool Renderable { get; set; } = true;
+
+    internal override double RefreshRate => DisplayRefreshRate;
+
+    internal double DisplayRefreshRate { get; set; }
 
     public override bool Draggable { get; set; }
 
