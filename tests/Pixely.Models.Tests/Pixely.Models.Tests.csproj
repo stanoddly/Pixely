@@ -21,6 +21,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\Pixely.Models\Pixely.Models.csproj" />
+        <ProjectReference Include="..\..\src\Pixely.Testing\Pixely.Testing.csproj" />
     </ItemGroup>
 
     <ItemGroup>

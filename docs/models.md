@@ -49,11 +49,15 @@ The shader then reads slot 0 at `TEXCOORD0` to `TEXCOORD2` (position, texture co
 
 ### Materials and textures
 
-`ModelMaterial.BaseColorTexture` is a `ModelTexture`: the texture, and the file's sampler settings as a `SamplerConfig`. The game creates the `Sampler` with `GpuDevice.CreateSampler` and owns it. A texture without a sampler in the file gets `Repeat` and `Linear`. Textures have one mip level, so a glTF mipmap filter maps to its base filter.
+`ModelMaterial.BaseColorTexture` is a `ModelTexture`: the texture, and the file's sampler settings as a `SamplerConfig`. The game creates the `Sampler` with `GpuDevice.CreateSampler` and owns it. The file's `minFilter` decides whether the texture has mipmaps (`docs/textures.md`):
+
+- A mipmap filter, such as `LINEAR_MIPMAP_LINEAR`, gives the texture mipmaps, and the `SamplerConfig` reads every level with the file's filter and mipmap mode.
+- `NEAREST` or `LINEAR` asks for no mipmaps. The `SamplerConfig` has `MaxLod` at 0.25 and `MipmapMode.Nearest`, so it reads only the first level. At 0, Vulkan and Direct3D 12 would always use `MagFilter`.
+- Without a `minFilter`, glTF leaves the choice to the loader: the texture gets mipmaps and minifies trilinearly. A texture without a sampler does the same, magnifies with `Linear` and wraps with `Repeat`.
 
 glTF base color textures are sRGB, so they are uploaded as `R8G8B8A8UnormSrgb` and sampling returns linear values. `BaseColorFactor` is a `LinearColor`, as glTF defines it. Pixely's swapchain is an sRGB format, so a shader lights in linear light and writes its result as it is; the GPU encodes it to sRGB on write. The tutorial's `model_common.slang` shows this.
 
-Materials sharing an image share its texture, and so do images whose buffer views cover the same bytes.
+Materials sharing an image share its texture, and so do images whose buffer views cover the same bytes. A shared texture has mipmaps when any of its samplers reads them.
 
 ## Instances
 
@@ -149,7 +153,7 @@ Model files are untrusted data. The loader checks everything it uses: references
 Size arithmetic is checked, and allocations are bounded before they happen:
 
 - Each accessor is converted once per use, and primitives and channels that read the same accessors share the result. Everything converted together, the accessors, the vertex, skin and index arrays built from them, the skins' inverse bind matrices and the scenes' mesh nodes, is at most 16 times the file's size, so accessors that alias the same bytes, or scenes that share one hierarchy, cannot multiply it.
-- An image is checked against its `mimeType` and its size is read from its PNG or JPEG header before it is decoded. Each side must be between 1 and 16,384 pixels, and the images of a model together at most 16,384 × 16,384 pixels, which decode to 1 GiB. A compressed image can be much smaller than its pixels, so a small file can still use that much: while the largest image uploads, its decoded pixels, its transfer buffer and its texture each take up to 1 GiB. Whether the GPU accepts a texture that large depends on the device.
+- An image is checked against its `mimeType` and its size is read from its PNG or JPEG header before it is decoded. Each side must be between 1 and 16,384 pixels, and the images of a model together at most 16,384 × 16,384 pixels, which decode to 1 GiB. A compressed image can be much smaller than its pixels, so a small file can still use that much: while the largest image uploads, its decoded pixels and its transfer buffer each take up to 1 GiB, and its texture up to about 1.33 GiB with mipmaps. Mipmaps nearly double a narrow texture, so a model's textures together take up to nearly 2 GiB. Whether the GPU accepts a texture that large depends on the device.
 - 16-bit indices cannot be 65,535, which graphics APIs can read as a primitive restart. glTF forbids it too.
 
 Some faults are common in exported files and leave the data usable, so the loader repairs them instead of failing:

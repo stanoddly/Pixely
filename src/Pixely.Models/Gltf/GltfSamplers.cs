@@ -2,7 +2,7 @@ using Pixely.Gpu;
 
 namespace Pixely.Models.Gltf;
 
-// Maps glTF samplers (glTF 2.0, section 5.26) to SamplerConfig. Textures have one mip level, so mipmap filters use their base filter.
+// Maps glTF samplers (glTF 2.0, section 5.26) to SamplerConfig.
 internal static class GltfSamplers
 {
     private const int Nearest = 9728;
@@ -15,17 +15,31 @@ internal static class GltfSamplers
     private const int MirroredRepeat = 33648;
     private const int Repeat = 10497;
 
-    // A texture without a sampler repeats and filters linearly.
-    public static SamplerConfig Default { get; } = new(
-        MinFilter: TextureFilter.Linear,
-        MagFilter: TextureFilter.Linear,
-        MipmapMode: SamplerMipmapMode.Nearest,
-        AddressModeU: SamplerAddressMode.Repeat,
-        AddressModeV: SamplerAddressMode.Repeat,
-        AddressModeW: SamplerAddressMode.ClampToEdge);
+    // OpenGL's minification without mipmaps, as Vulkan's VkSamplerCreateInfo emulates it with SamplerMipmapMode.Nearest: only the
+    // first level is read. At 0, Vulkan and Direct3D 12 would always magnify and never use MinFilter.
+    private const float FirstLevelMaxLod = 0.25f;
+
+    // A texture without a sampler repeats. glTF leaves its filters to the client.
+    public static SamplerConfig Default { get; } = SamplerConfig.Trilinear with
+    {
+        AddressModeU = SamplerAddressMode.Repeat,
+        AddressModeV = SamplerAddressMode.Repeat
+    };
 
     public static SamplerConfig ToSamplerConfig(GltfSamplerDto sampler, string name)
     {
+        (TextureFilter minFilter, SamplerMipmapMode mipmapMode, float maxLod) = sampler.MinFilter switch
+        {
+            Nearest => (TextureFilter.Nearest, SamplerMipmapMode.Nearest, FirstLevelMaxLod),
+            Linear => (TextureFilter.Linear, SamplerMipmapMode.Nearest, FirstLevelMaxLod),
+            NearestMipmapNearest => (TextureFilter.Nearest, SamplerMipmapMode.Nearest, Default.MaxLod),
+            LinearMipmapNearest => (TextureFilter.Linear, SamplerMipmapMode.Nearest, Default.MaxLod),
+            NearestMipmapLinear => (TextureFilter.Nearest, SamplerMipmapMode.Linear, Default.MaxLod),
+            LinearMipmapLinear => (TextureFilter.Linear, SamplerMipmapMode.Linear, Default.MaxLod),
+            null => (Default.MinFilter, Default.MipmapMode, Default.MaxLod),
+            _ => throw new InvalidDataException($"{name}: minFilter {sampler.MinFilter} is not a glTF minification filter.")
+        };
+
         return Default with
         {
             MagFilter = sampler.MagFilter switch
@@ -34,12 +48,9 @@ internal static class GltfSamplers
                 Nearest => TextureFilter.Nearest,
                 _ => throw new InvalidDataException($"{name}: magFilter {sampler.MagFilter} is not a glTF magnification filter.")
             },
-            MinFilter = sampler.MinFilter switch
-            {
-                null or Linear or LinearMipmapNearest or LinearMipmapLinear => TextureFilter.Linear,
-                Nearest or NearestMipmapNearest or NearestMipmapLinear => TextureFilter.Nearest,
-                _ => throw new InvalidDataException($"{name}: minFilter {sampler.MinFilter} is not a glTF minification filter.")
-            },
+            MinFilter = minFilter,
+            MipmapMode = mipmapMode,
+            MaxLod = maxLod,
             AddressModeU = ToAddressMode(sampler.WrapS, name, "wrapS"),
             AddressModeV = ToAddressMode(sampler.WrapT, name, "wrapT")
         };
