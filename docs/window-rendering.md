@@ -146,6 +146,34 @@ Display current = window.Display;
 
 A root window is created when the app is built, so its `WindowConfig` cannot come from `IDisplayService`. A window registered by a stage can, because the root's provider exists by then.
 
+## Target frame rate
+
+An app draws on every refresh of the display by default. One that stays open beside other work can draw less often to save power:
+
+```csharp
+AppControl appControl = provider.GetRequiredService<AppControl>();
+appControl.TargetFrameRate = 30;
+```
+
+It can change while the app runs, for example from a settings page. `null` draws on every refresh again.
+
+The target is approximate. Pixely rounds it to a whole number of refreshes, a half down, so that every frame shows equally long:
+
+| Display | Target | Draws every | Result |
+| --- | --- | --- | --- |
+| 60 Hz | 30 | 2nd refresh | 30 |
+| 75 Hz | 30 | 2nd refresh | 37.5 |
+| 144 Hz | 30 | 5th refresh | 28.8 |
+| 60 Hz | 100 | refresh | 60 |
+
+- The loop sleeps before a frame reads its events, so input stays fresh. Input does not end the sleep, because moving the mouse would then raise the frame rate. At 30 frames a second, a press can wait about 33 ms.
+- With several windows, the slowest display that shows a renderable one counts, because one loop draws them all and waits for each one's vsync.
+- When no window waits for vsync, such as while all are hidden, or the refresh rate is unknown, a timer alone keeps the target.
+- The sleep does not follow the display exactly, so now and then a frame can show for one refresh too many or too few.
+- `FrameClock.TimeDelta` covers the time between two drawn frames up to 100 ms, so below 10 frames a second game time runs slow.
+- The browser skips animation frames instead of sleeping (see [hosting.md](hosting.md#the-frame-loop)).
+- Headless and test apps ignore the target, because their game time moves by a fixed step a frame.
+
 ## Window placement
 
 `WindowConfig.Position` says where a window opens. Without it the platform decides.

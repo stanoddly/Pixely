@@ -170,6 +170,7 @@ public class PixelyAppBuilder : ServiceCollection
             serviceProvider.GetRequiredService<ServiceRegistry<IUpdatable>>(),
             serviceProvider.GetRequiredService<StageManager>(),
             serviceProvider.GetRequiredService<IFrameTimingRecorder>(),
+            serviceProvider.GetRequiredService<WindowRegistry>(),
             !serviceProvider.GetRequiredService<PixelyConfig>().IsIsolated);
     }
 }

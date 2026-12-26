@@ -27,6 +27,25 @@ public sealed partial class SwapchainWindow : NativeWindow
         SdlGpuDevice = sdlGpuDevice;
     }
 
+    internal override double RefreshRate
+    {
+        get
+        {
+            if (SdlGpuDevice.IsNull)
+            {
+                return 0;
+            }
+
+            unsafe
+            {
+                SDL_DisplayID displayId = SDL_GetDisplayForWindow(SdlWindow);
+                SDL_DisplayMode* mode = displayId == 0 ? null : SDL_GetCurrentDisplayMode(displayId);
+                // The fraction is exact, while SDL rounds refresh_rate to two decimals. SDL leaves it 0 when the rate is unknown.
+                return mode == null || mode->refresh_rate_denominator == 0 ? 0 : (double)mode->refresh_rate_numerator / mode->refresh_rate_denominator;
+            }
+        }
+    }
+
     public override TextureFormat ColorTargetFormat
     {
         get

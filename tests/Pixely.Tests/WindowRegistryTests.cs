@@ -103,6 +103,18 @@ public sealed class WindowRegistryTests
         });
     }
 
+    [Test]
+    public void GetSlowestRefreshRate_IgnoresHiddenWindowsAndUnknownRates()
+    {
+        WindowRegistry windowRegistry = new();
+        windowRegistry.Register(new FixedWindow(new ViewScope(1)) { DisplayRefreshRate = 144 });
+        windowRegistry.Register(new FixedWindow(new ViewScope(2)) { DisplayRefreshRate = 60 });
+        windowRegistry.Register(new FixedWindow(new ViewScope(3)) { DisplayRefreshRate = 0 });
+        windowRegistry.Register(new FixedWindow(new ViewScope(4)) { DisplayRefreshRate = 30, Renderable = false });
+
+        Assert.That(windowRegistry.GetSlowestRefreshRate(), Is.EqualTo(60));
+    }
+
     // Created uninitialised, so it never reaches SDL.
     private static Window CreateNativeWindow(ViewScope viewScope, uint sdlId)
     {

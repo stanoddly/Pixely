@@ -107,6 +107,9 @@ public abstract class Window : IDisposable
     /// </summary>
     public abstract bool TryGetDisplay([NotNullWhen(true)] out Display? display);
 
+    // The refresh rate of the display whose vsync paces the window's frames, or 0 when nothing paces them or the rate is unknown.
+    internal virtual double RefreshRate => 0;
+
     /// <summary>
     /// Waits until the platform has applied the window's pending changes, such as a new <see cref="Size"/> or
     /// <see cref="Position"/>. X11 and Wayland apply them later, so reading them right after setting them can return the old values.
