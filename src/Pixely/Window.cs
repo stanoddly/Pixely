@@ -123,9 +123,21 @@ public abstract class Window : IDisposable
 
     public abstract TextureFormat ColorTargetFormat { get; }
 
-    public abstract bool MouseGrab { get; set; }
+    public abstract bool IsMouseGrabbed { get; }
 
-    public abstract bool WindowRelativeMouseMode { get; set; }
+    /// <summary>
+    /// Confines the mouse to the window, or releases it. Returns false where the platform refuses, such as on Wayland without
+    /// pointer constraints.
+    /// </summary>
+    public abstract bool SetMouseGrab(bool grabbed);
+
+    public abstract bool IsRelativeMouseMode { get; }
+
+    /// <summary>
+    /// Turns relative mouse mode on or off, which hides the cursor and reports only motion. Returns false where the platform refuses,
+    /// such as when a browser refuses the pointer lock.
+    /// </summary>
+    public abstract bool SetRelativeMouseMode(bool enabled);
 
     public bool SupportsAlwaysOnTop
     {
@@ -151,7 +163,21 @@ public abstract class Window : IDisposable
         }
     }
 
-    public abstract bool AlwaysOnTop { get; set; }
+    public abstract bool IsAlwaysOnTop { get; }
+
+    /// <summary>
+    /// Keeps the window above others, or stops keeping it there. Returns false where SDL cannot, such as on Wayland and in the browser.
+    /// </summary>
+    public abstract bool SetAlwaysOnTop(bool alwaysOnTop);
+
+    public abstract bool IsBorderless { get; }
+
+    /// <summary>
+    /// Removes the system's title bar and border, or adds them, and returns false where SDL cannot, such as in the browser. On Wayland
+    /// it returns true but adds no border when the compositor offers none. A hidden window changes when it is shown, and a fullscreen
+    /// one when it leaves fullscreen.
+    /// </summary>
+    public abstract bool SetBorderless(bool borderless);
 
     /// <summary>Whether the window is showing on the desktop.</summary>
     public abstract bool IsVisible { get; }
@@ -178,9 +204,19 @@ public abstract class Window : IDisposable
     /// </summary>
     public abstract bool Minimize();
 
-    public abstract bool Draggable { get; set; }
+    public abstract bool IsDraggable { get; }
 
-    public abstract void SetHitTest(Func<Vector2Int, HitTestResult>? callback);
+    /// <summary>
+    /// Lets the user drag the window by any point, or turns dragging off, and replaces a callback of <see cref="SetHitTest"/>. Returns
+    /// false where SDL has no hit testing, such as in the browser.
+    /// </summary>
+    public abstract bool SetDraggable(bool draggable);
+
+    /// <summary>
+    /// Lets the user drag the window by the points the callback calls draggable, or turns dragging off when it is null, and replaces
+    /// <see cref="SetDraggable"/>. Returns false where SDL has no hit testing, such as in the browser.
+    /// </summary>
+    public abstract bool SetHitTest(Func<Vector2Int, HitTestResult>? callback);
 
     public void SetShape(BitMask? shape)
     {
@@ -204,11 +240,18 @@ public abstract class Window : IDisposable
     // A non-null shape has the window's size.
     internal abstract void SetShapeCore(BitMask? shape);
 
-    public abstract Vector2Int Position { get; set; }
+    public abstract Vector2Int Position { get; }
+
+    /// <summary>
+    /// Moves the window. Returns false where the platform does not let a window place itself, such as in the browser and on Wayland,
+    /// which moves only a fullscreen window, to another display.
+    /// </summary>
+    public abstract bool SetPosition(Vector2Int position);
 
     public abstract bool TryWaitAndAcquireSwapchainTexture(CommandBuffer commandBuffer, out SwapchainTexture swapchainTexture);
 
-    public abstract void SetFullscreenBorderless(bool fullscreen);
+    /// <summary>Enters or leaves fullscreen at the desktop's resolution, and returns false where the platform refuses.</summary>
+    public abstract bool SetFullscreenBorderless(bool fullscreen);
 
     public abstract bool SetIcon(Image icon);
 

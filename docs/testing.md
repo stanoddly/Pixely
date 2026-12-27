@@ -69,7 +69,7 @@ A `StubWindow` is a window without a platform, on one display of 1024 × 768 at 
 - A new `Size` reads back at once. `ResolutionChanged` follows in the next `RunFrame`, before any update, as on the desktop.
 - `SetFullscreenBorderless(true)` covers the display, with a `ResolutionChanged` in the next frame, and `false` restores the window's size and position. A window created fullscreen restores to 640 × 480 or its configured size.
 - It is renderable while it is visible. `Show` and `Hide` change that at once. `Minimize` returns false and does nothing, so a test hides a window to make it not renderable.
-- `AlwaysOnTop`, `MouseGrab`, `WindowRelativeMouseMode`, `Draggable`, `Position` and text input keep what was set, also on a hidden window. `SetHitTest` and `SetIcon` are accepted. `SetShape` throws `PixelyException` unless the window was created with `Transparent`.
+- `SetBorderless`, `SetAlwaysOnTop`, `SetMouseGrab`, `SetRelativeMouseMode`, `SetDraggable` and `SetPosition` return true, and `IsBorderless` and the other getters read what was set, also on a hidden window. Text input keeps what was set too. `SetHitTest` and `SetIcon` are accepted. `SetShape` throws `PixelyException` unless the window was created with `Transparent`.
 - `ShowModalMessageBox` throws `PixelyException`, and the file dialogs return a result with `FileDialogStatus.Error`.
 - `ICursorService` checks cursors as on the desktop and keeps the cursor's visibility. It creates system cursors too, which SDL's dummy driver cannot. `IMouseService.GetGlobalState()` is at (0, 0) with no buttons.
 

@@ -20,13 +20,13 @@ static partial class Program
         {
             Window window = windowRegistry.GetWindow();
             Console.WriteLine($"SDL video driver: {platformInfo.SdlVideoDriver ?? "unknown"}");
-            Console.WriteLine($"Always on top: {window.AlwaysOnTop}");
+            Console.WriteLine($"Always on top: {window.IsAlwaysOnTop}");
             Console.WriteLine($"Always-on-top supported by current SDL video driver: {window.SupportsAlwaysOnTop}");
             if (window.SupportsAlwaysOnTop)
             {
                 Console.WriteLine("Press Space to toggle always-on-top.");
             }
-            else
+            else if (platformInfo.SdlVideoDriver == "wayland")
             {
                 Console.WriteLine("The SDL Wayland backend does not currently apply always-on-top for normal windows.");
                 Console.WriteLine("On KDE Wayland, try running with: SDL_VIDEO_DRIVER=x11 dotnet run");
@@ -40,15 +40,14 @@ static partial class Program
                     return;
                 }
 
-                if (!window.SupportsAlwaysOnTop)
+                if (!window.SetAlwaysOnTop(!window.IsAlwaysOnTop))
                 {
                     Console.WriteLine("Always-on-top is not supported by the current SDL video driver.");
                     eventArgs.Consume();
                     return;
                 }
 
-                window.AlwaysOnTop = !window.AlwaysOnTop;
-                Console.WriteLine($"Always on top: {window.AlwaysOnTop}");
+                Console.WriteLine($"Always on top: {window.IsAlwaysOnTop}");
                 eventArgs.Consume();
             };
         });

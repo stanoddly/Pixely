@@ -13,8 +13,8 @@ namespace Pixely.Testing;
 /// <item>A new size reads back at once and raises <see cref="Window.ResolutionChanged"/> in the next frame, before any update.
 /// Fullscreen covers the display and leaving it restores the window's size and position.</item>
 /// <item>It is renderable while visible. <see cref="Window.Minimize"/> returns false and does nothing.</item>
-/// <item>Always-on-top, mouse grab, relative mouse mode, dragging and text input keep what was set. The hit test and a shape are
-/// accepted, and a shape needs a window created transparent.</item>
+/// <item>The border, always-on-top, mouse grab, relative mouse mode, dragging and text input keep what was set. The hit test and a
+/// shape are accepted, and a shape needs a window created transparent.</item>
 /// <item>A message box throws and a file dialog fails, because there is no platform to show them.</item>
 /// </list>
 /// </summary>
@@ -31,6 +31,10 @@ public sealed class StubWindow : Window
     private bool _visible;
     private bool _textInputActive;
     private bool _draggable;
+    private bool _borderless;
+    private bool _alwaysOnTop;
+    private bool _mouseGrabbed;
+    private bool _relativeMouseMode;
 
     internal StubWindow(StubGpuDevice gpuDevice, StubEventSource eventSource, ViewScope viewScope, PixelyFrameClock frameClock, PlatformInfo platformInfo, WindowConfig config)
         : base(viewScope, frameClock, platformInfo, config.CloseBehavior, ToRenderSize(GetInitialSize(config)), 1, 1)
@@ -44,7 +48,8 @@ public sealed class StubWindow : Window
         _size = GetInitialSize(config);
         _position = _fullscreen ? new Vector2Int(StubDisplayService.Display.Bounds.X, StubDisplayService.Display.Bounds.Y) : _windowedPosition;
         _visible = config.InitiallyVisible;
-        AlwaysOnTop = config.AlwaysOnTop;
+        _borderless = config.Borderless;
+        _alwaysOnTop = config.AlwaysOnTop;
     }
 
     public override float PixelDensity => 1;
@@ -79,11 +84,37 @@ public sealed class StubWindow : Window
     // The format of a desktop window's sRGB swapchain on Vulkan and Direct3D 12.
     public override TextureFormat ColorTargetFormat => TextureFormat.B8G8R8A8UnormSrgb;
 
-    public override bool MouseGrab { get; set; }
+    public override bool IsMouseGrabbed => _mouseGrabbed;
 
-    public override bool WindowRelativeMouseMode { get; set; }
+    public override bool SetMouseGrab(bool grabbed)
+    {
+        _mouseGrabbed = grabbed;
+        return true;
+    }
 
-    public override bool AlwaysOnTop { get; set; }
+    public override bool IsRelativeMouseMode => _relativeMouseMode;
+
+    public override bool SetRelativeMouseMode(bool enabled)
+    {
+        _relativeMouseMode = enabled;
+        return true;
+    }
+
+    public override bool IsAlwaysOnTop => _alwaysOnTop;
+
+    public override bool SetAlwaysOnTop(bool alwaysOnTop)
+    {
+        _alwaysOnTop = alwaysOnTop;
+        return true;
+    }
+
+    public override bool IsBorderless => _borderless;
+
+    public override bool SetBorderless(bool borderless)
+    {
+        _borderless = borderless;
+        return true;
+    }
 
     public override bool IsVisible => _visible;
 
@@ -105,16 +136,19 @@ public sealed class StubWindow : Window
 
     public override bool Minimize() => false;
 
-    public override bool Draggable
+    public override bool IsDraggable => _draggable;
+
+    public override bool SetDraggable(bool draggable)
     {
-        get => _draggable;
-        set => _draggable = value;
+        _draggable = draggable;
+        return true;
     }
 
     // Nothing drags a window without a platform, so the callback is never called.
-    public override void SetHitTest(Func<Vector2Int, HitTestResult>? callback)
+    public override bool SetHitTest(Func<Vector2Int, HitTestResult>? callback)
     {
         _draggable = false;
+        return true;
     }
 
     internal override void SetShapeCore(BitMask? shape)
@@ -125,17 +159,17 @@ public sealed class StubWindow : Window
         }
     }
 
-    public override Vector2Int Position
+    public override Vector2Int Position => _position;
+
+    public override bool SetPosition(Vector2Int position)
     {
-        get => _position;
-        set
+        _position = position;
+        if (!_fullscreen)
         {
-            _position = value;
-            if (!_fullscreen)
-            {
-                _windowedPosition = value;
-            }
+            _windowedPosition = position;
         }
+
+        return true;
     }
 
     public override bool TryWaitAndAcquireSwapchainTexture(CommandBuffer commandBuffer, out SwapchainTexture swapchainTexture)
@@ -145,11 +179,11 @@ public sealed class StubWindow : Window
         return true;
     }
 
-    public override void SetFullscreenBorderless(bool fullscreen)
+    public override bool SetFullscreenBorderless(bool fullscreen)
     {
         if (fullscreen == _fullscreen)
         {
-            return;
+            return true;
         }
 
         _fullscreen = fullscreen;
@@ -157,6 +191,7 @@ public sealed class StubWindow : Window
         _size = fullscreen ? new Size<uint>((uint)bounds.Width, (uint)bounds.Height) : _windowedSize;
         _position = fullscreen ? new Vector2Int(bounds.X, bounds.Y) : _windowedPosition;
         _eventSource.QueueResize(this);
+        return true;
     }
 
     public override bool SetIcon(Image icon)

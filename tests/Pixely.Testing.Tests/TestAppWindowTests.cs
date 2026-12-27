@@ -146,9 +146,9 @@ public class TestAppWindowTests
         using IPixelyApp app = BuildWithWindow(new WindowConfig());
         Window window = app.GetRequiredService<Window>();
 
-        window.Position = new Vector2Int(5, 6);
+        bool accepted = window.SetPosition(new Vector2Int(5, 6));
 
-        Assert.That(window.Position, Is.EqualTo(new Vector2Int(5, 6)));
+        Assert.That((accepted, window.Position), Is.EqualTo((true, new Vector2Int(5, 6))));
     }
 
     [Test]
@@ -159,13 +159,14 @@ public class TestAppWindowTests
         List<ResolutionChangedEventArgs> changes = [];
         window.ResolutionChanged += changes.Add;
 
-        window.SetFullscreenBorderless(true);
+        bool entered = window.SetFullscreenBorderless(true);
         (Size<uint>, Vector2Int) fullscreen = (window.Size, window.Position);
         app.RunFrame();
-        window.SetFullscreenBorderless(false);
+        bool left = window.SetFullscreenBorderless(false);
 
         Assert.Multiple(() =>
         {
+            Assert.That((entered, left), Is.EqualTo((true, true)));
             Assert.That(fullscreen, Is.EqualTo((new Size<uint>(1024, 768), new Vector2Int(0, 0))));
             Assert.That(changes.Select(change => change.NewSize), Is.EqualTo(new[] { new ShortSize(1024, 768) }));
             Assert.That((window.Size, window.Position), Is.EqualTo((new Size<uint>(300, 200), new Vector2Int(5, 6))));
@@ -177,15 +178,15 @@ public class TestAppWindowTests
     {
         using IPixelyApp app = BuildWithWindow(new WindowConfig());
         Window window = app.GetRequiredService<Window>();
-        (bool, bool) initially = (window.MouseGrab, window.WindowRelativeMouseMode);
+        (bool, bool) initially = (window.IsMouseGrabbed, window.IsRelativeMouseMode);
 
-        window.MouseGrab = true;
-        window.WindowRelativeMouseMode = true;
+        (bool, bool) accepted = (window.SetMouseGrab(true), window.SetRelativeMouseMode(true));
 
         Assert.Multiple(() =>
         {
             Assert.That(initially, Is.EqualTo((false, false)));
-            Assert.That((window.MouseGrab, window.WindowRelativeMouseMode), Is.EqualTo((true, true)));
+            Assert.That(accepted, Is.EqualTo((true, true)));
+            Assert.That((window.IsMouseGrabbed, window.IsRelativeMouseMode), Is.EqualTo((true, true)));
         });
     }
 
@@ -216,14 +217,29 @@ public class TestAppWindowTests
     {
         using IPixelyApp app = BuildWithWindow(new WindowConfig());
         Window window = app.GetRequiredService<Window>();
-        bool initially = window.AlwaysOnTop;
+        bool initially = window.IsAlwaysOnTop;
 
-        window.AlwaysOnTop = true;
-        window.Draggable = true;
-        bool draggable = window.Draggable;
-        window.SetHitTest(static _ => HitTestResult.Draggable);
+        (bool, bool) accepted = (window.SetAlwaysOnTop(true), window.SetDraggable(true));
+        bool draggable = window.IsDraggable;
+        bool hitTestAccepted = window.SetHitTest(static _ => HitTestResult.Draggable);
 
-        Assert.That((initially, window.AlwaysOnTop, draggable, window.Draggable), Is.EqualTo((false, true, true, false)));
+        Assert.Multiple(() =>
+        {
+            Assert.That((accepted, hitTestAccepted), Is.EqualTo(((true, true), true)));
+            Assert.That((initially, window.IsAlwaysOnTop, draggable, window.IsDraggable), Is.EqualTo((false, true, true, false)));
+        });
+    }
+
+    [Test]
+    public void Borderless_StartsAsConfigured_AndKeepsWhatWasSet()
+    {
+        using IPixelyApp app = BuildWithWindow(new WindowConfig(Borderless: true));
+        Window window = app.GetRequiredService<Window>();
+        bool initially = window.IsBorderless;
+
+        bool accepted = window.SetBorderless(false);
+
+        Assert.That((initially, accepted, window.IsBorderless), Is.EqualTo((true, true, false)));
     }
 
     [Test]

@@ -44,11 +44,13 @@ internal sealed class FixedWindow : Window
 
     public override TextureFormat ColorTargetFormat => throw new NotSupportedException();
 
-    public override bool MouseGrab { get; set; }
+    public override bool IsMouseGrabbed => false;
 
-    public override bool WindowRelativeMouseMode { get; set; }
+    public override bool IsRelativeMouseMode => false;
 
-    public override bool AlwaysOnTop { get; set; }
+    public override bool IsAlwaysOnTop => false;
+
+    public override bool IsBorderless => false;
 
     public override bool IsVisible => true;
 
@@ -60,9 +62,9 @@ internal sealed class FixedWindow : Window
 
     internal double DisplayRefreshRate { get; set; }
 
-    public override bool Draggable { get; set; }
+    public override bool IsDraggable => false;
 
-    public override Vector2Int Position { get; set; }
+    public override Vector2Int Position => default;
 
     internal override bool IsTextInputActive => false;
 
@@ -76,9 +78,19 @@ internal sealed class FixedWindow : Window
 
     public override bool Minimize() => false;
 
-    public override void SetHitTest(Func<Vector2Int, HitTestResult>? callback)
-    {
-    }
+    public override bool SetMouseGrab(bool grabbed) => throw new NotSupportedException();
+
+    public override bool SetRelativeMouseMode(bool enabled) => throw new NotSupportedException();
+
+    public override bool SetAlwaysOnTop(bool alwaysOnTop) => throw new NotSupportedException();
+
+    public override bool SetBorderless(bool borderless) => throw new NotSupportedException();
+
+    public override bool SetDraggable(bool draggable) => throw new NotSupportedException();
+
+    public override bool SetHitTest(Func<Vector2Int, HitTestResult>? callback) => throw new NotSupportedException();
+
+    public override bool SetPosition(Vector2Int position) => throw new NotSupportedException();
 
     internal override void SetShapeCore(BitMask? shape)
     {
@@ -86,7 +98,7 @@ internal sealed class FixedWindow : Window
 
     public override bool TryWaitAndAcquireSwapchainTexture(CommandBuffer commandBuffer, out SwapchainTexture swapchainTexture) => throw new NotSupportedException();
 
-    public override void SetFullscreenBorderless(bool fullscreen) => throw new NotSupportedException();
+    public override bool SetFullscreenBorderless(bool fullscreen) => throw new NotSupportedException();
 
     public override bool SetIcon(Image icon) => true;
 

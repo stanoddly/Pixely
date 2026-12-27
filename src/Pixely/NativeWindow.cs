@@ -110,7 +110,7 @@ public abstract class NativeWindow : Window
         }
     }
 
-    public override bool MouseGrab
+    public override bool IsMouseGrabbed
     {
         get
         {
@@ -119,16 +119,17 @@ public abstract class NativeWindow : Window
                 return SDL_GetWindowMouseGrab(SdlWindow);
             }
         }
-        set
+    }
+
+    public override bool SetMouseGrab(bool grabbed)
+    {
+        unsafe
         {
-            unsafe
-            {
-                SDL_SetWindowMouseGrab(SdlWindow, value);
-            }
+            return SDL_SetWindowMouseGrab(SdlWindow, grabbed);
         }
     }
 
-    public override bool WindowRelativeMouseMode
+    public override bool IsRelativeMouseMode
     {
         get
         {
@@ -137,16 +138,17 @@ public abstract class NativeWindow : Window
                 return SDL_GetWindowRelativeMouseMode(SdlWindow);
             }
         }
-        set
+    }
+
+    public override bool SetRelativeMouseMode(bool enabled)
+    {
+        unsafe
         {
-            unsafe
-            {
-                SDL_SetWindowRelativeMouseMode(SdlWindow, value);
-            }
+            return SDL_SetWindowRelativeMouseMode(SdlWindow, enabled);
         }
     }
 
-    public override bool AlwaysOnTop
+    public override bool IsAlwaysOnTop
     {
         get
         {
@@ -155,15 +157,32 @@ public abstract class NativeWindow : Window
                 return (SDL_GetWindowFlags(SdlWindow) & SDL_WindowFlags.SDL_WINDOW_ALWAYS_ON_TOP) != 0;
             }
         }
-        set
+    }
+
+    public override bool SetAlwaysOnTop(bool alwaysOnTop)
+    {
+        unsafe
+        {
+            return SDL_SetWindowAlwaysOnTop(SdlWindow, alwaysOnTop);
+        }
+    }
+
+    public override bool IsBorderless
+    {
+        get
         {
             unsafe
             {
-                if (SDL_SetWindowAlwaysOnTop(SdlWindow, value) == false)
-                {
-                    throw new PixelyException($"SDL_SetWindowAlwaysOnTop failed: {SdlError.GetError()}");
-                }
+                return (SDL_GetWindowFlags(SdlWindow) & SDL_WindowFlags.SDL_WINDOW_BORDERLESS) != 0;
             }
+        }
+    }
+
+    public override bool SetBorderless(bool borderless)
+    {
+        unsafe
+        {
+            return SDL_SetWindowBordered(SdlWindow, !borderless);
         }
     }
 
@@ -225,62 +244,48 @@ public abstract class NativeWindow : Window
     private GCHandle _hitTestHandle;
     private Func<Vector2Int, HitTestResult>? _hitTestCallback;
 
-    public override bool Draggable
+    public override bool IsDraggable => _draggable;
+
+    public override bool SetDraggable(bool draggable)
     {
-        get => _draggable;
-        set
+        unsafe
         {
-            unsafe
+            if (!SDL_SetWindowHitTest(SdlWindow, draggable ? &HitTestDraggable : null, IntPtr.Zero))
             {
-                if (value)
-                {
-                    if (!SDL_SetWindowHitTest(SdlWindow, &HitTestDraggable, IntPtr.Zero))
-                    {
-                        throw new PixelyException($"SDL_SetWindowHitTest failed: {SdlError.GetError()}");
-                    }
-                }
-                else
-                {
-                    if (!SDL_SetWindowHitTest(SdlWindow, null, IntPtr.Zero))
-                    {
-                        throw new PixelyException($"SDL_SetWindowHitTest failed: {SdlError.GetError()}");
-                    }
-                }
+                return false;
             }
-            ClearHitTestCallback();
-            _draggable = value;
         }
+
+        ClearHitTestCallback();
+        _draggable = draggable;
+        return true;
     }
 
-    public override void SetHitTest(Func<Vector2Int, HitTestResult>? callback)
+    public override bool SetHitTest(Func<Vector2Int, HitTestResult>? callback)
     {
         if (callback == null)
         {
-            unsafe
-            {
-                if (!SDL_SetWindowHitTest(SdlWindow, null, IntPtr.Zero))
-                {
-                    throw new PixelyException($"SDL_SetWindowHitTest failed: {SdlError.GetError()}");
-                }
-            }
-            ClearHitTestCallback();
-            _draggable = false;
-            return;
+            return SetDraggable(false);
         }
 
+        // macOS can call the callback before SDL_SetWindowHitTest returns.
         _hitTestCallback = callback;
         if (!_hitTestHandle.IsAllocated)
         {
             _hitTestHandle = GCHandle.Alloc(this);
         }
+
         unsafe
         {
             if (!SDL_SetWindowHitTest(SdlWindow, &HitTestCallback, GCHandle.ToIntPtr(_hitTestHandle)))
             {
-                throw new PixelyException($"SDL_SetWindowHitTest failed: {SdlError.GetError()}");
+                ClearHitTestCallback();
+                return false;
             }
         }
+
         _draggable = false;
+        return true;
     }
 
     internal override void SetShapeCore(BitMask? shape)
@@ -366,20 +371,21 @@ public abstract class NativeWindow : Window
             }
             return new Vector2Int(x, y);
         }
-        set
-        {
-            unsafe
-            {
-                SDL_SetWindowPosition(SdlWindow, value.X, value.Y);
-            }
-        }
     }
 
-    public override void SetFullscreenBorderless(bool fullscreen)
+    public override bool SetPosition(Vector2Int position)
     {
         unsafe
         {
-            SDL_SetWindowFullscreen(SdlWindow, fullscreen);
+            return SDL_SetWindowPosition(SdlWindow, position.X, position.Y);
+        }
+    }
+
+    public override bool SetFullscreenBorderless(bool fullscreen)
+    {
+        unsafe
+        {
+            return SDL_SetWindowFullscreen(SdlWindow, fullscreen);
         }
     }
 
