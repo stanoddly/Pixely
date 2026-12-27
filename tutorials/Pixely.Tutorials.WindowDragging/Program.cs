@@ -50,15 +50,13 @@ static partial class Program
                             + mouseState.Position
                             - initialCursorPosition;
 
-                        window.Position = new Vector2Int(
-                            (int)MathF.Round(targetPosition.X),
-                            (int)MathF.Round(targetPosition.Y));
+                        window.SetPosition(new Vector2Int((int)MathF.Round(targetPosition.X), (int)MathF.Round(targetPosition.Y)));
                     }
 
                     wasMiddleButtonPressed = middleButtonPressed;
                 });
             }
-            else
+            else if (window.SetDraggable(false))
             {
                 Console.WriteLine("Active window dragging path: native window-manager dragging");
                 Console.WriteLine("Hold Ctrl and drag with the left mouse button.");
@@ -67,7 +65,7 @@ static partial class Program
                 {
                     if (eventArgs.Scancode == Scancode.LeftCtrl || eventArgs.Scancode == Scancode.RightCtrl)
                     {
-                        window.Draggable = eventArgs.Keyboard.Ctrl;
+                        window.SetDraggable(eventArgs.Keyboard.Ctrl);
                     }
                 };
 
@@ -75,9 +73,13 @@ static partial class Program
                 {
                     if (eventArgs.Scancode == Scancode.LeftCtrl || eventArgs.Scancode == Scancode.RightCtrl)
                     {
-                        window.Draggable = eventArgs.Keyboard.Ctrl;
+                        window.SetDraggable(eventArgs.Keyboard.Ctrl);
                     }
                 };
+            }
+            else
+            {
+                Console.WriteLine("The platform does not let the window be dragged, as in the browser.");
             }
 
             Console.WriteLine("Right mouse button or Escape: quit");

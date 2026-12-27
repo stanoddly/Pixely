@@ -191,7 +191,7 @@ new WindowConfig(Size: (1280, 720), Position: WindowPosition.At(new Vector2Int(1
 
 A centred window sits in the middle of the display's usable bounds, or of its full bounds when it is larger than the usable ones. A display disconnected since it was read centres the window on the primary display instead. A fullscreen window opens on the display its position names.
 
-Wayland does not let a window place itself, so it ignores `Position` and setting `Window.Position`; `Window.SupportsSetWindowPosition` is false there. Headless mode ignores the position too.
+Wayland does not let a window place itself, so it ignores `Position`, and `Window.SetPosition` returns false, except for a fullscreen window that moves to another display; `Window.SupportsSetWindowPosition` is false there. Headless mode ignores the position too.
 
 X11 and Wayland can apply a new `Size` or `Position` later than the call that set it, so reading it right away can return the old value. `Window.Sync()` waits until the platform has applied the window's pending changes, and returns false when the wait timed out:
 
@@ -205,22 +205,38 @@ Size<uint> size = window.Size;
 
 A window created with `Borderless: true` has no title bar, so it draws its own controls.
 
+`Window.SetBorderless` switches the border while the app runs, such as for a setting that brings back the system's title bar:
+
+```csharp
+if (window.SetBorderless(false))
+{
+    // The window's own bar no longer drags it.
+    window.SetHitTest(null);
+}
+```
+
+- It returns false where SDL cannot switch the border, such as in the browser. True means SDL accepted the request: a Wayland compositor may offer no title bar, and the call still returns true.
+- A hidden window changes when it is shown, so an app can create it with `InitiallyVisible: false`, read its settings and show it without flashing the wrong border.
+- On a fullscreen window `Window.IsBorderless` changes at once, and the border follows when the window leaves fullscreen.
+- A window that is neither maximised nor fullscreen keeps its `Size`, the area inside the border. Its `Position` can change: on X11, KWin moves the contents down by the height of the title bar it adds.
+- `Window.IsBorderless` starts as `WindowConfig.Borderless`, but false in the browser and in headless mode, which ignore that setting.
+
 `Window.Minimize()` minimises the window, as a minimise button would. The user restores it from the task bar or the Dock. Windows, macOS and X11 minimise it. Wayland minimises it only when the compositor offers minimising; otherwise nothing happens and the call still returns true. It returns false where SDL cannot minimise, such as in the browser and on the stub windows of Pixely.Testing. A hidden window is minimised when it is shown. A minimised window is not renderable, so its renderers do not run until it is restored. In headless mode the window stays hidden, so `Minimize()` changes nothing and the window keeps rendering.
 
-`Window.Draggable = true` lets the user drag the window by any point. `Window.SetHitTest` decides point by point instead. Its callback gets a point and returns `HitTestResult.Draggable` or `HitTestResult.Normal`. This one drags the window by its top 24 rows:
+`Window.SetDraggable(true)` lets the user drag the window by any point. `Window.SetHitTest` decides point by point instead. Its callback gets a point and returns `HitTestResult.Draggable` or `HitTestResult.Normal`. This one drags the window by its top 24 rows:
 
 ```csharp
 window.SetHitTest(point => point.Y < 24 ? HitTestResult.Draggable : HitTestResult.Normal);
 ```
 
-Setting either one replaces the other. `Draggable = false` and `SetHitTest(null)` both turn dragging off.
+Setting either one replaces the other. `SetDraggable(false)` and `SetHitTest(null)` both turn dragging off.
 
 - Only the left button drags. The platform moves the window itself, so a left press on a draggable point never reaches the app: `IMouseService` raises no press and no release for it, and a UI never sees it. Presses of other buttons reach the app as usual.
 - The point is in window coordinates, the same as the positions of mouse events: units of `Window.Size`, not render pixels.
 - The callback runs on the main thread while SDL processes events, which is mostly at the start of a frame, before the updatables. SDL calls it whenever the pointer moves over the window, not only on a press, so keep it cheap.
 - An exception thrown from the callback ends the process, because it cannot pass through SDL.
 - On Windows and macOS the app gets no pointer motion over a draggable point. Windows reports the pointer as leaving the window instead. macOS reports nothing, so whatever was hovered last stays hovered until the pointer comes back.
-- `Draggable` and `SetHitTest` throw `PixelyException` where SDL has no hit testing, such as in the browser. The stub windows of Pixely.Testing accept both and never drag. Synthetic input in headless mode does not go through the hit test, so a synthetic press on a draggable point reaches the app.
+- `SetDraggable` and `SetHitTest` return false where SDL has no hit testing, such as in the browser. The stub windows of Pixely.Testing accept both and never drag. Synthetic input in headless mode does not go through the hit test, so a synthetic press on a draggable point reaches the app.
 
 A window that draws its controls with Pixely.Ui can drag from every point where the UI would not take a press. `UiRoot.TakesPointerAt` answers that for a point in window coordinates and accounts for `UiRoot.Scale`:
 

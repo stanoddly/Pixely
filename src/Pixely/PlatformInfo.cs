@@ -5,12 +5,12 @@ public sealed record PlatformInfo(string? SdlVideoDriver)
 {
     public bool SupportsAlwaysOnTopWindows
     {
-        get { return SdlVideoDriver != "wayland"; }
+        get { return SdlVideoDriver is not ("wayland" or "emscripten"); }
     }
 
     public bool SupportsSetWindowPosition
     {
-        get { return SdlVideoDriver != "wayland"; }
+        get { return SdlVideoDriver is not ("wayland" or "emscripten"); }
     }
 
     public bool SupportsWindowShape

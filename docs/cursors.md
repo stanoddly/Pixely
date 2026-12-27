@@ -34,7 +34,7 @@ A method throws `PixelyException` when SDL fails, for example `CreateSystemCurso
 
 - `SetCursor(Cursor cursor)` makes the cursor active.
 - `ResetCursor()` makes the platform's default cursor active again.
-- `IsCursorVisible` shows or hides the cursor. It is the visibility the app asks for: relative mouse mode (`Window.WindowRelativeMouseMode`) hides the cursor whatever its value.
+- `IsCursorVisible` shows or hides the cursor. It is the visibility the app asks for: relative mouse mode (`Window.SetRelativeMouseMode`) hides the cursor whatever its value.
 
 ## Lifetime and threads
 
