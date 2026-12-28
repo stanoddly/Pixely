@@ -161,6 +161,18 @@ public class GpuMemorySystem: ICopyPass
         return GetOrCreateCopyPass().CreateTextureArray(images, format);
     }
 
+    // Data in the texture's own format, which can be block-compressed, as the GPU stores it.
+    internal Texture CreateTexture(ReadOnlySpan<byte> data, ShortSize size, TextureFormat format)
+    {
+        return GetOrCreateCopyPass().CreateTexture(data, size, format);
+    }
+
+    // The layers follow one another in the data without padding.
+    internal TextureArray CreateTextureArray(ReadOnlySpan<byte> data, ShortSize size, ushort layerCount, TextureFormat format)
+    {
+        return GetOrCreateCopyPass().CreateTextureArray(data, size, layerCount, format);
+    }
+
     // Nothing consumes uploads once the app tears down and the device is destroyed next, so a pending command buffer is cancelled
     // rather than submitted; submitting would make the device destruction wait for work nobody reads.
     public void Dispose()

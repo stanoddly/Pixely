@@ -205,18 +205,27 @@ internal abstract class CopyPass
         ValidateImageFormat(format);
         ValidateImage(image, nameof(image));
 
-        ReadOnlySpan<byte> imageData = image.Data;
         (ushort width, ushort height) = image.Size;
-
         ushort levelCount = generateMipmaps ? (ushort)(BitOperations.Log2(Math.Max(width, height)) + 1) : (ushort)1;
+        return CreateTexture(image.Data, image.Size, format, levelCount);
+    }
+
+    public Texture CreateTexture(ReadOnlySpan<byte> data, ShortSize size, TextureFormat format)
+    {
+        return CreateTexture(data, size, format, 1);
+    }
+
+    // The data fills the first level.
+    private Texture CreateTexture(ReadOnlySpan<byte> data, ShortSize size, TextureFormat format, ushort levelCount)
+    {
         // SDL renders or blits each level from the one above it, so it refuses a texture that is not also a color target.
         TextureUsage usage = levelCount > 1 ? TextureUsage.Sampler | TextureUsage.ColorTarget : TextureUsage.Sampler;
 
-        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoD, image.Size, 1, levelCount, format, usage, SampleCount.Count1);
+        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoD, size, 1, levelCount, format, usage, SampleCount.Count1);
 
         try
         {
-            UploadToTexture(imageData, sdlGpuTexture, 0, width, height);
+            UploadToTexture(data, sdlGpuTexture, 0, size.Width, size.Height);
         }
         catch
         {
@@ -224,7 +233,7 @@ internal abstract class CopyPass
             throw;
         }
 
-        Texture texture = new UserTexture(_gpuDevice, sdlGpuTexture, (width, height), format, usage, SampleCount.Count1, levelCount);
+        Texture texture = new UserTexture(_gpuDevice, sdlGpuTexture, size, format, usage, SampleCount.Count1, levelCount);
         _gpuDevice.RegisterTexture(texture);
         return texture;
     }
@@ -275,6 +284,30 @@ internal abstract class CopyPass
         }
 
         TextureArray textureArray = new TextureArray(_gpuDevice, sdlGpuTexture, size, (ushort)layerCount, format, TextureUsage.Sampler);
+        _gpuDevice.RegisterTexture(textureArray);
+        return textureArray;
+    }
+
+    public TextureArray CreateTextureArray(ReadOnlySpan<byte> data, ShortSize size, ushort layerCount, TextureFormat format)
+    {
+        int layerLength = data.Length / layerCount;
+
+        Pointer<SDL_GPUTexture> sdlGpuTexture = _gpuDevice.CreateTextureCore(TextureType.TwoDArray, size, layerCount, 1, format, TextureUsage.Sampler, SampleCount.Count1);
+
+        try
+        {
+            for (int layer = 0; layer < layerCount; layer++)
+            {
+                UploadToTexture(data.Slice(layer * layerLength, layerLength), sdlGpuTexture, (uint)layer, size.Width, size.Height);
+            }
+        }
+        catch
+        {
+            _gpuDevice.ReleaseTextureCore(sdlGpuTexture);
+            throw;
+        }
+
+        TextureArray textureArray = new TextureArray(_gpuDevice, sdlGpuTexture, size, layerCount, format, TextureUsage.Sampler);
         _gpuDevice.RegisterTexture(textureArray);
         return textureArray;
     }

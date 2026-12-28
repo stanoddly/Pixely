@@ -500,6 +500,7 @@ public class AtlasPackerTests
         public Texture Load(Image image, bool generateMipmaps) => null!;
         public Texture Load(string path, TextureFormat format, bool generateMipmaps) => null!;
         public Texture Load(Image image, TextureFormat format, bool generateMipmaps) => null!;
+        public Gpu.TextureArray LoadArray(string path) => null!;
     }
 
     private class StubImageLoader(Dictionary<string, RawImage> images) : IImageLoader
