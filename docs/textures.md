@@ -1,6 +1,6 @@
 # Textures
 
-`ITextureLoader.Load` loads a texture from a file or an `Image`, and `GpuMemorySystem.CreateTexture` creates one from an `Image`. An image is uploaded as 4-byte R, G, B, A pixels. A file can also be a KTX 2.0 file, which `Load` recognizes by its first bytes, see [Block-compressed textures](#block-compressed-textures).
+`ITextureLoader.Load` loads a texture from a file or an `Image`, and `GpuMemorySystem.CreateTexture` creates one from an `Image`. An image is uploaded as 4-byte R, G, B, A pixels. A path that ends with `.ktx2` names a KTX 2.0 file instead of an image, see [Block-compressed textures](#block-compressed-textures).
 
 ```csharp
 Texture photo = textureLoader.Load("textures/leaves.png");
@@ -23,7 +23,7 @@ TextureArray pictures = textureLoader.LoadArray("textures/pictures.ktx2");
 ```
 
 - The format comes from the file: `Bc7RgbaUnormSrgb` for color, `Bc7RgbaUnorm` for data such as normal maps. `Load` with another format, or with `generateMipmaps: true`, throws.
-- `Load` throws for a file that holds an array, and `LoadArray` for a single texture or an image. An array from images comes from `GpuMemorySystem.CreateTextureArray`.
+- `Load` throws for a file that holds an array, and `LoadArray` for one that holds a single texture and for an image. An array from images comes from `GpuMemorySystem.CreateTextureArray`.
 - Pixely does not encode. An encoder makes the BC7 blocks, and Khronos's `ktx` packs raw blocks into a file, one input file per layer: `ktx create --raw --format BC7_SRGB_BLOCK --width 768 --height 512 --layers 2 a.bin b.bin pictures.ktx2`.
 - BC7 loses some detail, so compare the result with the original.
 

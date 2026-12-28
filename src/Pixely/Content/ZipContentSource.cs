@@ -30,13 +30,6 @@ internal sealed class ZipContentFile : ContentFile
         memoryStream.Position = 0;
         return memoryStream;
     }
-
-    // Open() decompresses the whole entry.
-    internal override bool StartsWith(ReadOnlySpan<byte> bytes)
-    {
-        using Stream entryStream = _entry.Open();
-        return StartsWith(entryStream, bytes);
-    }
 }
 
 /// <summary>

@@ -33,8 +33,7 @@ internal sealed class Ktx2File
         LayerCount = layerCount;
     }
 
-    /// <summary>The bytes every KTX 2.0 file starts with.</summary>
-    public static ReadOnlySpan<byte> Identifier => [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+    private static ReadOnlySpan<byte> Identifier => [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
 
     public TextureFormat Format { get; }
 
@@ -46,10 +45,14 @@ internal sealed class Ktx2File
     /// <summary>The blocks of every layer, one layer after the other without padding.</summary>
     public ReadOnlySpan<byte> Data => _file.AsSpan(_dataOffset, _dataLength);
 
-    /// <param name="file">The whole file, which starts with <see cref="Identifier"/>.</param>
     /// <param name="path">Names the file in exceptions.</param>
     public static Ktx2File Parse(byte[] file, string path)
     {
+        if (!file.AsSpan().StartsWith(Identifier))
+        {
+            throw new InvalidDataException($"'{path}' is not a KTX 2.0 file.");
+        }
+
         if (file.Length < HeaderLength + LevelIndexEntryLength)
         {
             throw new InvalidDataException($"'{path}' is truncated: it ends within its header.");

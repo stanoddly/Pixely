@@ -7,11 +7,11 @@ Design decisions with the constraints that decided them and their known costs, n
 `ITextureLoader.Load` and `LoadArray` read a KTX 2.0 file and upload its BC7 blocks as they are (`docs/textures.md`).
 
 - `Ktx2File` reads the header, the metadata and the one level itself. Khronos's libktx would add a native library for every platform and the browser, and its work is in what Pixely refuses: supercompression and transcoding from Basis Universal.
-- `Load` recognizes the file by its first bytes, as it does the image formats, so a caller does not choose a method by file format. An array has a method of its own because it has another return type. A format or `generateMipmaps` that a KTX 2.0 file cannot honor throws instead of being ignored: the file fixes the format, and a GPU cannot render into BC7 to generate levels.
+- `Load` takes a `.ktx2` path like that of an image, so a caller does not choose a method by file format. The extension decides, not the content, because the files are the game's own, and looking at the content would open every file twice. An array has a method of its own because it has another return type. A format or `generateMipmaps` that a KTX 2.0 file cannot honor throws instead of being ignored: the file fixes the format, and a GPU cannot render into BC7 to generate levels.
 - A side that is not a multiple of 4 is refused on every backend. Direct3D 12 requires it without `UnalignedBlockTexturesSupported`, and XDL's WebGPU backend rounds the texture up, so texture coordinates would point elsewhere than on the desktop.
 - A file with more than one level is refused. SDL's Direct3D 12 backend passes the size of a level smaller than a block as it is, where Microsoft's `D3DX12GetCopyableFootprints` rounds it up to the block, and this is untested.
 
-Cost: `Load` opens every file twice, the first time only for its first bytes. A game that implements `ITextureLoader` must add a method. A game must bake its files itself and ship a second format for devices without BC7. A BC7 texture drawn much smaller than it is aliases.
+Cost: a KTX 2.0 file with another extension fails as a broken image. A game that implements `ITextureLoader` must add a method. A game must bake its files itself and ship a second format for devices without BC7. A BC7 texture drawn much smaller than it is aliases.
 
 ## 2026-12-26: An app names a target frame rate, and a timer in the frame loop keeps it
 

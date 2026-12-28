@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.IO.Compression;
 using System.Text;
 using Pixely.Content;
 using Pixely.Gpu;
@@ -155,53 +154,33 @@ public class TextureLoaderTests
         Assert.That(CreateLoader(file).LoadArray(Path).LayerCount, Is.EqualTo(2));
     }
 
-    // Four bytes are fewer than the ones that tell a KTX 2.0 file.
     [Test]
     public void LoadArray_OfAnImage_Throws()
     {
-        AssertNotSupported(() => CreateLoader([0x89, 0x50, 0x4E, 0x47]).LoadArray(Path), "load an image with Load.");
+        AssertNotSupported(() => CreateLoader([]).LoadArray("textures/picture.png"), "load an image with Load.", "textures/picture.png");
+    }
+
+    [Test]
+    public void LoadArray_OfAnImageNamedKtx2_Throws()
+    {
+        AssertMalformed(Convert.FromBase64String(Png), "not a KTX 2.0 file");
     }
 
     [Test]
     public void Load_OfAnImage_UploadsItsPixelsAsSrgb()
     {
-        Texture texture = CreateLoader(Convert.FromBase64String(Png)).Load(Path);
+        Texture texture = CreateLoader(Convert.FromBase64String(Png), "textures/picture.png").Load("textures/picture.png");
         _gpuMemorySystem.Submit();
 
         Assert.That((texture.Format, Convert.ToHexString(_device.ReadTexture(texture))), Is.EqualTo((TextureFormat.R8G8B8A8UnormSrgb, "1080F0FF")));
     }
 
-    // An app can register an image loader that makes its images or reads them from elsewhere.
     [Test]
-    public void Load_OfAPathOnlyTheImageLoaderKnows_LoadsTheImage()
+    public void Load_OfAKtx2FileWithAnUppercaseExtension_Loads()
     {
-        TextureLoader loader = new(new GeneratedImageLoader(), _gpuMemorySystem, DictionaryContentSource.Empty, _device);
+        Texture texture = CreateLoader(CreateSingleTextureFile(), "textures/PICTURE.KTX2").Load("textures/PICTURE.KTX2");
 
-        Assert.That(loader.Load("generated/red").Size, Is.EqualTo(new ShortSize(1, 1)));
-    }
-
-    [Test]
-    public void Load_OfAKtx2FileInAZipArchive_Loads()
-    {
-        string directory = Directory.CreateTempSubdirectory().FullName;
-        try
-        {
-            string archivePath = System.IO.Path.Combine(directory, "Content.pk3");
-            using (ZipArchive archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
-            {
-                using Stream entry = archive.CreateEntry(Path).Open();
-                entry.Write(CreateSingleTextureFile());
-            }
-
-            using ZipContentSource contentSource = ZipContentSource.Create(archivePath);
-            TextureLoader loader = new(new SdlImageLoader(contentSource), _gpuMemorySystem, contentSource, _device);
-
-            Assert.That(loader.Load(Path).Format, Is.EqualTo(TextureFormat.Bc7RgbaUnormSrgb));
-        }
-        finally
-        {
-            Directory.Delete(directory, true);
-        }
+        Assert.That(texture.Format, Is.EqualTo(TextureFormat.Bc7RgbaUnormSrgb));
     }
 
     [Test]
@@ -265,17 +244,17 @@ public class TextureLoaderTests
         Assert.That(exception!.Message, Does.Contain(Path).And.Contain(reason));
     }
 
-    private static void AssertNotSupported(Action load, string reason)
+    private static void AssertNotSupported(Action load, string reason, string path = Path)
     {
         NotSupportedException? exception = Assert.Throws<NotSupportedException>(load);
-        Assert.That(exception!.Message, Does.Contain(Path).And.Contain(reason));
+        Assert.That(exception!.Message, Does.Contain(path).And.Contain(reason));
     }
 
-    private TextureLoader CreateLoader(byte[] file) => CreateLoader(file, _device, _gpuMemorySystem);
+    private TextureLoader CreateLoader(byte[] file, string path = Path) => CreateLoader(file, _device, _gpuMemorySystem, path);
 
-    private static TextureLoader CreateLoader(byte[] file, GpuDevice device, GpuMemorySystem gpuMemorySystem)
+    private static TextureLoader CreateLoader(byte[] file, GpuDevice device, GpuMemorySystem gpuMemorySystem, string path = Path)
     {
-        Dictionary<string, ImmutableArray<ContentFile>> files = new() { ["textures"] = [new ByteContentFile(Path, file)] };
+        Dictionary<string, ImmutableArray<ContentFile>> files = new() { ["textures"] = [new ByteContentFile(path, file)] };
         DictionaryContentSource contentSource = new(files.ToFrozenDictionary(), FrozenDictionary<string, ImmutableArray<string>>.Empty);
         return new TextureLoader(new SdlImageLoader(contentSource), gpuMemorySystem, contentSource, device);
     }
@@ -309,10 +288,5 @@ public class TextureLoaderTests
 
         byte[] file = CreateFile();
         return [.. CreateFile((MetadataOffset, (uint)file.Length), (MetadataLength, (uint)metadata.Count)), .. metadata];
-    }
-
-    private sealed class GeneratedImageLoader : IImageLoader
-    {
-        public Image Load(ReadOnlySpan<char> path) => new RawImage(new byte[4], new ShortSize(1, 1), PixelFormat.Abgr8888);
     }
 }

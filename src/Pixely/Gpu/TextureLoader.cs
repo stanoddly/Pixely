@@ -3,9 +3,9 @@ using Pixely.Content;
 namespace Pixely.Gpu;
 
 /// <summary>
-/// Loads sampled textures. A path names an image, such as a PNG, or a KTX 2.0 file, which <see cref="Load(string)"/> recognizes by
-/// its first bytes. A KTX 2.0 file fixes its format and has no mipmaps, so a method that is asked for another format or for
-/// mipmaps throws <see cref="NotSupportedException"/>, see docs/textures.md.
+/// Loads sampled textures. A path that ends with <c>.ktx2</c> names a KTX 2.0 file, and any other path an image, such as a PNG.
+/// A KTX 2.0 file fixes its format and has no mipmaps, so a method that is asked for another format or for mipmaps throws
+/// <see cref="NotSupportedException"/>, see docs/textures.md.
 /// </summary>
 public interface ITextureLoader
 {
@@ -34,7 +34,7 @@ public interface ITextureLoader
     Texture Load(Image image, TextureFormat format, bool generateMipmaps);
 
     /// <summary>
-    /// Loads a sampled texture array from a KTX 2.0 file that holds all its layers, in the file's own format, see docs/textures.md.
+    /// Loads a sampled texture array from a <c>.ktx2</c> file that holds all its layers, in the file's own format, see docs/textures.md.
     /// </summary>
     /// <exception cref="InvalidDataException">The file is malformed.</exception>
     /// <exception cref="NotSupportedException">The file holds no texture array or something else the loader does not support, or the device lacks the file's format.</exception>
@@ -98,13 +98,12 @@ public class TextureLoader : ITextureLoader
 
     public TextureArray LoadArray(string path)
     {
-        ContentFile contentFile = _contentSource.GetFile(path);
-        if (!contentFile.StartsWith(Ktx2File.Identifier))
+        if (!IsKtx2Path(path))
         {
-            throw new NotSupportedException($"'{path}' is not a KTX 2.0 file, the only kind that holds a texture array; load an image with {nameof(Load)}.");
+            throw new NotSupportedException($"'{path}' is not a .ktx2 file, the only kind that holds a texture array; load an image with {nameof(Load)}.");
         }
 
-        Ktx2File file = ReadKtx2File(contentFile, path);
+        Ktx2File file = ReadKtx2File(path);
         if (file.LayerCount == 0)
         {
             throw new NotSupportedException($"'{path}' holds a single texture; load it with {nameof(Load)}.");
@@ -117,24 +116,23 @@ public class TextureLoader : ITextureLoader
     // Without a format, an image is sRGB color and a KTX 2.0 file has its own.
     private Texture LoadFile(string path, TextureFormat? format, bool generateMipmaps)
     {
-        // An app's own image loader can serve paths that the content source does not have.
-        if (_contentSource.TryGetFile(path, out ContentFile? contentFile) && contentFile.StartsWith(Ktx2File.Identifier))
+        if (IsKtx2Path(path))
         {
-            return LoadKtx2(contentFile, path, format, generateMipmaps);
+            return LoadKtx2(path, format, generateMipmaps);
         }
 
         using Image image = _imageLoader.Load(path);
         return Load(image, format ?? TextureFormat.R8G8B8A8UnormSrgb, generateMipmaps);
     }
 
-    private Texture LoadKtx2(ContentFile contentFile, string path, TextureFormat? format, bool generateMipmaps)
+    private Texture LoadKtx2(string path, TextureFormat? format, bool generateMipmaps)
     {
         if (generateMipmaps)
         {
             throw new NotSupportedException($"'{path}' is a KTX 2.0 file, whose block-compressed texture cannot get generated mipmaps.");
         }
 
-        Ktx2File file = ReadKtx2File(contentFile, path);
+        Ktx2File file = ReadKtx2File(path);
         if (file.LayerCount != 0)
         {
             throw new NotSupportedException($"'{path}' holds a texture array; load it with {nameof(LoadArray)}.");
@@ -149,9 +147,11 @@ public class TextureLoader : ITextureLoader
         return _gpuMemorySystem.CreateTexture(file.Data, file.Size, file.Format);
     }
 
-    private static Ktx2File ReadKtx2File(ContentFile contentFile, string path)
+    private static bool IsKtx2Path(string path) => path.EndsWith(".ktx2", StringComparison.OrdinalIgnoreCase);
+
+    private Ktx2File ReadKtx2File(string path)
     {
-        using Stream stream = contentFile.Open();
+        using Stream stream = _contentSource.OpenStream(path);
         byte[] file = new byte[stream.Length];
         stream.ReadExactly(file);
         return Ktx2File.Parse(file, path);

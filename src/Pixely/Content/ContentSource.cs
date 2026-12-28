@@ -6,20 +6,6 @@ public abstract class ContentFile
 {
     public abstract string Path { get; }
     public abstract Stream Open();
-
-    // Tells a file's kind before the file is loaded, so it must not cost as much as loading it.
-    internal virtual bool StartsWith(ReadOnlySpan<byte> bytes)
-    {
-        using Stream stream = Open();
-        return StartsWith(stream, bytes);
-    }
-
-    private protected static bool StartsWith(Stream stream, ReadOnlySpan<byte> bytes)
-    {
-        Span<byte> start = stackalloc byte[bytes.Length];
-        int length = stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
-        return start[..length].SequenceEqual(bytes);
-    }
 }
 
 public abstract class ContentSource : IDisposable
