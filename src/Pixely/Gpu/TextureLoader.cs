@@ -2,8 +2,14 @@ using Pixely.Content;
 
 namespace Pixely.Gpu;
 
+/// <summary>
+/// Loads sampled textures. A path names an image, such as a PNG, or a KTX 2.0 file, which <see cref="Load(string)"/> recognizes by
+/// its first bytes. A KTX 2.0 file fixes its format and has no mipmaps, so a method that is asked for another format or for
+/// mipmaps throws <see cref="NotSupportedException"/>, see docs/textures.md.
+/// </summary>
 public interface ITextureLoader
 {
+    /// <summary>Loads an image as <see cref="TextureFormat.R8G8B8A8UnormSrgb"/>, or a KTX 2.0 file in its own format.</summary>
     Texture Load(string path);
     Texture Load(Image image);
     Texture Load(string path, TextureFormat format);
@@ -28,18 +34,11 @@ public interface ITextureLoader
     Texture Load(Image image, TextureFormat format, bool generateMipmaps);
 
     /// <summary>
-    /// Loads a sampled BC7 texture from a KTX 2.0 file. Its blocks go to the GPU as they are, and the file chooses between
-    /// <see cref="TextureFormat.Bc7RgbaUnorm"/> and <see cref="TextureFormat.Bc7RgbaUnormSrgb"/>, see docs/textures.md. Ask
-    /// <see cref="GpuDevice.IsTextureFormatSupported"/> first whether the device takes the format.
+    /// Loads a sampled texture array from a KTX 2.0 file that holds all its layers, in the file's own format, see docs/textures.md.
     /// </summary>
     /// <exception cref="InvalidDataException">The file is malformed.</exception>
-    /// <exception cref="NotSupportedException">The file holds a texture array or something else the loader does not support, or the device lacks the file's format.</exception>
-    Texture LoadKtx2(string path);
-
-    /// <summary>Loads a sampled BC7 texture array from a KTX 2.0 file that holds all its layers. See <see cref="LoadKtx2"/>.</summary>
-    /// <exception cref="InvalidDataException">The file is malformed.</exception>
     /// <exception cref="NotSupportedException">The file holds no texture array or something else the loader does not support, or the device lacks the file's format.</exception>
-    TextureArray LoadKtx2Array(string path);
+    TextureArray LoadArray(string path);
 }
 
 public class TextureLoader : ITextureLoader
@@ -59,8 +58,7 @@ public class TextureLoader : ITextureLoader
 
     public Texture Load(string path)
     {
-        using Image image = _imageLoader.Load(path);
-        return Load(image);
+        return LoadFile(path, null, false);
     }
 
     public Texture Load(Image image)
@@ -70,8 +68,7 @@ public class TextureLoader : ITextureLoader
 
     public Texture Load(string path, TextureFormat format)
     {
-        using Image image = _imageLoader.Load(path);
-        return Load(image, format);
+        return LoadFile(path, format, false);
     }
 
     public Texture Load(Image image, TextureFormat format)
@@ -81,7 +78,7 @@ public class TextureLoader : ITextureLoader
 
     public Texture Load(string path, bool generateMipmaps)
     {
-        return Load(path, TextureFormat.R8G8B8A8UnormSrgb, generateMipmaps);
+        return LoadFile(path, null, generateMipmaps);
     }
 
     public Texture Load(Image image, bool generateMipmaps)
@@ -91,8 +88,7 @@ public class TextureLoader : ITextureLoader
 
     public Texture Load(string path, TextureFormat format, bool generateMipmaps)
     {
-        using Image image = _imageLoader.Load(path);
-        return Load(image, format, generateMipmaps);
+        return LoadFile(path, format, generateMipmaps);
     }
 
     public Texture Load(Image image, TextureFormat format, bool generateMipmaps)
@@ -100,33 +96,62 @@ public class TextureLoader : ITextureLoader
         return _gpuMemorySystem.CreateTexture(image, format, generateMipmaps);
     }
 
-    public Texture LoadKtx2(string path)
+    public TextureArray LoadArray(string path)
     {
-        Ktx2File file = ReadKtx2File(path);
-        if (file.LayerCount != 0)
+        ContentFile contentFile = _contentSource.GetFile(path);
+        if (!contentFile.StartsWith(Ktx2File.Identifier))
         {
-            throw new NotSupportedException($"'{path}' holds a texture array; load it with {nameof(LoadKtx2Array)}.");
+            throw new NotSupportedException($"'{path}' is not a KTX 2.0 file, the only kind that holds a texture array; load an image with {nameof(Load)}.");
         }
 
-        ThrowIfFormatNotSupported(file, path, TextureType.TwoD);
-        return _gpuMemorySystem.CreateTexture(file.Data, file.Size, file.Format);
-    }
-
-    public TextureArray LoadKtx2Array(string path)
-    {
-        Ktx2File file = ReadKtx2File(path);
+        Ktx2File file = ReadKtx2File(contentFile, path);
         if (file.LayerCount == 0)
         {
-            throw new NotSupportedException($"'{path}' holds no texture array; load it with {nameof(LoadKtx2)}.");
+            throw new NotSupportedException($"'{path}' holds a single texture; load it with {nameof(Load)}.");
         }
 
         ThrowIfFormatNotSupported(file, path, TextureType.TwoDArray);
         return _gpuMemorySystem.CreateTextureArray(file.Data, file.Size, file.LayerCount, file.Format);
     }
 
-    private Ktx2File ReadKtx2File(string path)
+    // Without a format, an image is sRGB color and a KTX 2.0 file has its own.
+    private Texture LoadFile(string path, TextureFormat? format, bool generateMipmaps)
     {
-        using Stream stream = _contentSource.OpenStream(path);
+        // An app's own image loader can serve paths that the content source does not have.
+        if (_contentSource.TryGetFile(path, out ContentFile? contentFile) && contentFile.StartsWith(Ktx2File.Identifier))
+        {
+            return LoadKtx2(contentFile, path, format, generateMipmaps);
+        }
+
+        using Image image = _imageLoader.Load(path);
+        return Load(image, format ?? TextureFormat.R8G8B8A8UnormSrgb, generateMipmaps);
+    }
+
+    private Texture LoadKtx2(ContentFile contentFile, string path, TextureFormat? format, bool generateMipmaps)
+    {
+        if (generateMipmaps)
+        {
+            throw new NotSupportedException($"'{path}' is a KTX 2.0 file, whose block-compressed texture cannot get generated mipmaps.");
+        }
+
+        Ktx2File file = ReadKtx2File(contentFile, path);
+        if (file.LayerCount != 0)
+        {
+            throw new NotSupportedException($"'{path}' holds a texture array; load it with {nameof(LoadArray)}.");
+        }
+
+        if (format != null && format != file.Format)
+        {
+            throw new NotSupportedException($"'{path}' has the texture format {file.Format} and cannot be loaded as {format}.");
+        }
+
+        ThrowIfFormatNotSupported(file, path, TextureType.TwoD);
+        return _gpuMemorySystem.CreateTexture(file.Data, file.Size, file.Format);
+    }
+
+    private static Ktx2File ReadKtx2File(ContentFile contentFile, string path)
+    {
+        using Stream stream = contentFile.Open();
         byte[] file = new byte[stream.Length];
         stream.ReadExactly(file);
         return Ktx2File.Parse(file, path);

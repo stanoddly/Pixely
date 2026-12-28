@@ -1,13 +1,13 @@
 # Textures
 
-`ITextureLoader` loads a texture from an image file or an `Image`, and `GpuMemorySystem.CreateTexture` creates one from an `Image`. Both upload 4-byte R, G, B, A pixels. `ITextureLoader.LoadKtx2` and `LoadKtx2Array` load block-compressed textures instead, see [Block-compressed textures](#block-compressed-textures).
+`ITextureLoader.Load` loads a texture from a file or an `Image`, and `GpuMemorySystem.CreateTexture` creates one from an `Image`. An image is uploaded as 4-byte R, G, B, A pixels. A file can also be a KTX 2.0 file, which `Load` recognizes by its first bytes, see [Block-compressed textures](#block-compressed-textures).
 
 ```csharp
 Texture photo = textureLoader.Load("textures/leaves.png");
 Texture normals = textureLoader.Load("textures/leaves-normal.png", TextureFormat.R8G8B8A8Unorm);
 ```
 
-- Without a format, the texture is `R8G8B8A8UnormSrgb`: the image holds sRGB-encoded color, and sampling returns linear light.
+- Without a format, the texture of an image is `R8G8B8A8UnormSrgb`: the image holds sRGB-encoded color, and sampling returns linear light.
 - `R8G8B8A8Unorm` is for data such as normal maps, which sampling returns as stored.
 - The upload runs when `GpuMemorySystem.Submit()` submits it. Window rendering does that before each drawn frame (`docs/window-rendering.md`). In the browser, a frame that gets no swapchain texture leaves the uploads for the next drawn frame, and an app without window rendering calls `Submit()` itself.
 
@@ -15,13 +15,15 @@ Texture normals = textureLoader.Load("textures/leaves-normal.png", TextureFormat
 
 A PNG is unpacked on the CPU and takes 4 bytes a pixel on the GPU. BC7 takes 1 byte a pixel in GPU memory too, and nothing unpacks it on the CPU. Example: 104 pictures of 768 x 512 take 164 MB as `R8G8B8A8UnormSrgb` and 41 MB as BC7.
 
-`LoadKtx2` loads a texture and `LoadKtx2Array` a texture array from a KTX 2.0 file, the Khronos container for GPU textures. One file holds every layer of an array.
+BC7 textures come from KTX 2.0 files, the Khronos container for GPU textures. `Load` loads one that holds a single texture, and `LoadArray` one that holds every layer of a texture array.
 
 ```csharp
-TextureArray pictures = textureLoader.LoadKtx2Array("textures/pictures.ktx2");
+Texture photo = textureLoader.Load("textures/leaves.ktx2");
+TextureArray pictures = textureLoader.LoadArray("textures/pictures.ktx2");
 ```
 
-- The format comes from the file: `Bc7RgbaUnormSrgb` for color, `Bc7RgbaUnorm` for data such as normal maps.
+- The format comes from the file: `Bc7RgbaUnormSrgb` for color, `Bc7RgbaUnorm` for data such as normal maps. `Load` with another format, or with `generateMipmaps: true`, throws.
+- `Load` throws for a file that holds an array, and `LoadArray` for a single texture or an image. An array from images comes from `GpuMemorySystem.CreateTextureArray`.
 - Pixely does not encode. An encoder makes the BC7 blocks, and Khronos's `ktx` packs raw blocks into a file, one input file per layer: `ktx create --raw --format BC7_SRGB_BLOCK --width 768 --height 512 --layers 2 a.bin b.bin pictures.ktx2`.
 - BC7 loses some detail, so compare the result with the original.
 
@@ -29,10 +31,10 @@ Not every GPU takes BC7. Phones often do not, and in the browser it depends on t
 
 ```csharp
 bool hasBc7 = gpuDevice.IsTextureFormatSupported(TextureFormat.Bc7RgbaUnormSrgb, TextureType.TwoD, TextureUsage.Sampler);
-Texture photo = hasBc7 ? textureLoader.LoadKtx2("textures/leaves.ktx2") : textureLoader.Load("textures/leaves.png");
+Texture photo = textureLoader.Load(hasBc7 ? "textures/leaves.ktx2" : "textures/leaves.png");
 ```
 
-A file that is truncated, or whose header does not fit its contents, throws `InvalidDataException`. One that Pixely or the device does not support throws `NotSupportedException`. Both name the file and the reason. Pixely does not validate the parts of a file it does not use; Khronos's `ktx validate` checks a whole file. These are not supported:
+A KTX 2.0 file that is truncated, or whose header does not fit its contents, throws `InvalidDataException`. One that Pixely or the device does not support throws `NotSupportedException`. Both name the file and the reason. Pixely does not validate the parts of a file it does not use; Khronos's `ktx validate` checks a whole file. These are not supported:
 
 - Formats other than BC7, supercompression and Basis Universal.
 - A width or height that is not a multiple of 4. Direct3D 12 refuses such a texture on some devices, and in the browser it would be rounded up, which shifts what is sampled.
@@ -78,5 +80,5 @@ The chain adds the size of every level. A square texture takes about 4/3 of its 
 
 - Texture arrays: `CreateTextureArray` has no `generateMipmaps`, because the WebGPU backend generates mipmaps only for 2D textures.
 - Sprites: the loaders in `docs/sprites.md` create textures without mipmaps. A sprite is usually a region of an atlas, and a mipmap of an atlas blends neighbouring sprites. A smooth UI averages the footprint instead (`docs/ui.md`).
-- KTX 2.0 files: `LoadKtx2` refuses a file with more than one level, and the GPU cannot generate levels for a block-compressed texture.
+- KTX 2.0 files: a file with more than one level is refused, and the GPU cannot generate levels for a block-compressed texture.
 - Mipmaps of a texture a game renders to, or of a texture created with `GpuDevice.CreateTexture`.

@@ -4,14 +4,14 @@ Design decisions with the constraints that decided them and their known costs, n
 
 ## 2026-12-28: BC7 textures load from KTX 2.0 files, which Pixely reads itself
 
-`ITextureLoader.LoadKtx2` and `LoadKtx2Array` read a KTX 2.0 file and upload its BC7 blocks as they are (`docs/textures.md`).
+`ITextureLoader.Load` and `LoadArray` read a KTX 2.0 file and upload its BC7 blocks as they are (`docs/textures.md`).
 
 - `Ktx2File` reads the header, the metadata and the one level itself. Khronos's libktx would add a native library for every platform and the browser, and its work is in what Pixely refuses: supercompression and transcoding from Basis Universal.
-- The methods have names of their own instead of `Load` recognizing the file: an array has another return type, and the format and `generateMipmaps` that `Load` takes do not apply, because the file fixes the format and a GPU cannot render into BC7 to generate levels.
+- `Load` recognizes the file by its first bytes, as it does the image formats, so a caller does not choose a method by file format. An array has a method of its own because it has another return type. A format or `generateMipmaps` that a KTX 2.0 file cannot honor throws instead of being ignored: the file fixes the format, and a GPU cannot render into BC7 to generate levels.
 - A side that is not a multiple of 4 is refused on every backend. Direct3D 12 requires it without `UnalignedBlockTexturesSupported`, and XDL's WebGPU backend rounds the texture up, so texture coordinates would point elsewhere than on the desktop.
 - A file with more than one level is refused. SDL's Direct3D 12 backend passes the size of a level smaller than a block as it is, where Microsoft's `D3DX12GetCopyableFootprints` rounds it up to the block, and this is untested.
 
-Cost: a game that implements `ITextureLoader` must add two methods. A game must bake its files itself and ship a second format for devices without BC7. A BC7 texture drawn much smaller than it is aliases.
+Cost: `Load` opens every file twice, the first time only for its first bytes. A game that implements `ITextureLoader` must add a method. A game must bake its files itself and ship a second format for devices without BC7. A BC7 texture drawn much smaller than it is aliases.
 
 ## 2026-12-26: An app names a target frame rate, and a timer in the frame loop keeps it
 

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using System.IO.Compression;
 using System.Text;
 using Pixely.Content;
 using Pixely.Gpu;
@@ -8,7 +9,7 @@ using Pixely.Testing;
 
 namespace Pixely.Tests;
 
-public class LoadKtx2Tests
+public class TextureLoaderTests
 {
     private const string Path = "textures/picture.ktx2";
 
@@ -18,6 +19,9 @@ public class LoadKtx2Tests
 
     private const string Layer0 = "20FF3F000000FCFF03000000000000002000C0FF0F00FCFF0300000000000000";
     private const string Layer1 = "20000000F0FFFFFF030000000000000020FFFFFFFFFFFFFF0300000000000000";
+
+    // One pixel.
+    private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQaPjwHwAEpAKA9ht6wgAAAABJRU5ErkJggg==";
 
     // Offsets of the header's fields.
     private const int VkFormat = 12;
@@ -51,9 +55,9 @@ public class LoadKtx2Tests
     }
 
     [Test]
-    public void LoadKtx2Array_UploadsEachLayersBlocksUnchanged()
+    public void LoadArray_UploadsEachLayersBlocksUnchanged()
     {
-        Gpu.TextureArray texture = CreateLoader(CreateFile()).LoadKtx2Array(Path);
+        Gpu.TextureArray texture = CreateLoader(CreateFile()).LoadArray(Path);
         _gpuMemorySystem.Submit();
 
         Assert.Multiple(() =>
@@ -68,9 +72,9 @@ public class LoadKtx2Tests
     }
 
     [Test]
-    public void LoadKtx2_UploadsTheBlocksUnchanged()
+    public void Load_OfAKtx2File_UploadsItsBlocksUnchanged()
     {
-        Texture texture = CreateLoader(CreateSingleTextureFile()).LoadKtx2(Path);
+        Texture texture = CreateLoader(CreateSingleTextureFile()).Load(Path);
         _gpuMemorySystem.Submit();
 
         Assert.Multiple(() =>
@@ -81,42 +85,42 @@ public class LoadKtx2Tests
     }
 
     [Test]
-    public void LoadKtx2Array_OfAFileWithoutSrgb_IsUnorm()
+    public void LoadArray_OfAFileWithoutSrgb_IsUnorm()
     {
-        Gpu.TextureArray texture = CreateLoader(CreateFile((VkFormat, 145))).LoadKtx2Array(Path);
+        Gpu.TextureArray texture = CreateLoader(CreateFile((VkFormat, 145))).LoadArray(Path);
 
         Assert.That(texture.Format, Is.EqualTo(TextureFormat.Bc7RgbaUnorm));
     }
 
     [Test]
-    public void LoadKtx2_OfAnArray_Throws()
+    public void Load_OfAnArray_Throws()
     {
-        AssertNotSupported(() => CreateLoader(CreateFile()).LoadKtx2(Path), "LoadKtx2Array");
+        AssertNotSupported(() => CreateLoader(CreateFile()).Load(Path), "LoadArray");
     }
 
     [Test]
-    public void LoadKtx2Array_OfASingleTexture_Throws()
+    public void LoadArray_OfASingleTexture_Throws()
     {
-        AssertNotSupported(() => CreateLoader(CreateSingleTextureFile()).LoadKtx2Array(Path), "load it with LoadKtx2.");
+        AssertNotSupported(() => CreateLoader(CreateSingleTextureFile()).LoadArray(Path), "load it with Load.");
     }
 
     // A device can support a format for 2D textures only, so each method asks about its own type.
     [Test]
-    public void LoadKtx2Array_OnADeviceWithoutBc7Arrays_Throws()
+    public void LoadArray_OnADeviceWithoutBc7Arrays_Throws()
     {
         using StubGpuDevice device = StubGpuDevice.Create(new StubGpuDeviceOptions { IsTextureFormatSupported = (_, type, _) => type != TextureType.TwoDArray });
         using GpuMemorySystem gpuMemorySystem = new(device);
 
-        AssertNotSupported(() => CreateLoader(CreateFile(), device, gpuMemorySystem).LoadKtx2Array(Path), "Bc7RgbaUnormSrgb");
+        AssertNotSupported(() => CreateLoader(CreateFile(), device, gpuMemorySystem).LoadArray(Path), "Bc7RgbaUnormSrgb");
     }
 
     [Test]
-    public void LoadKtx2_OnADeviceWithoutBc7_Throws()
+    public void Load_OnADeviceWithoutBc7_Throws()
     {
         using StubGpuDevice device = StubGpuDevice.Create(new StubGpuDeviceOptions { IsTextureFormatSupported = (_, type, _) => type != TextureType.TwoD });
         using GpuMemorySystem gpuMemorySystem = new(device);
 
-        AssertNotSupported(() => CreateLoader(CreateSingleTextureFile(), device, gpuMemorySystem).LoadKtx2(Path), "Bc7RgbaUnormSrgb");
+        AssertNotSupported(() => CreateLoader(CreateSingleTextureFile(), device, gpuMemorySystem).Load(Path), "Bc7RgbaUnormSrgb");
     }
 
     // 37 is VK_FORMAT_R8G8B8A8_UNORM, and 0 is what a Basis Universal file has. 65536 needs 17 bits, one more than Pixely's sizes have.
@@ -131,41 +135,113 @@ public class LoadKtx2Tests
     [TestCase(Height, 0u, "8x0")]
     [TestCase(Width, 65536u, "65536x4")]
     [TestCase(LayerCount, 65536u, "65536 layers")]
-    public void LoadKtx2Array_OfAnUnsupportedFile_Throws(int field, uint value, string reason)
+    public void LoadArray_OfAnUnsupportedFile_Throws(int field, uint value, string reason)
     {
-        AssertNotSupported(() => CreateLoader(CreateFile((field, value))).LoadKtx2Array(Path), reason);
+        AssertNotSupported(() => CreateLoader(CreateFile((field, value))).LoadArray(Path), reason);
     }
 
     [TestCase("KTXorientation", "ru")]
     [TestCase("KTXswizzle", "bgra")]
-    public void LoadKtx2Array_OfAFileThatAsksToRearrangeItsPixels_Throws(string key, string value)
+    public void LoadArray_OfAFileThatAsksToRearrangeItsPixels_Throws(string key, string value)
     {
-        AssertNotSupported(() => CreateLoader(CreateFileWithMetadata(("KTXwriter", "me"), (key, value))).LoadKtx2Array(Path), $"{key} '{value}'");
+        AssertNotSupported(() => CreateLoader(CreateFileWithMetadata(("KTXwriter", "me"), (key, value))).LoadArray(Path), $"{key} '{value}'");
     }
 
     [Test]
-    public void LoadKtx2Array_OfAFileThatStatesTheDefaults_Loads()
+    public void LoadArray_OfAFileThatStatesTheDefaults_Loads()
     {
         byte[] file = CreateFileWithMetadata(("KTXorientation", "rd"), ("KTXswizzle", "rgba"));
 
-        Assert.That(CreateLoader(file).LoadKtx2Array(Path).LayerCount, Is.EqualTo(2));
+        Assert.That(CreateLoader(file).LoadArray(Path).LayerCount, Is.EqualTo(2));
+    }
+
+    // Four bytes are fewer than the ones that tell a KTX 2.0 file.
+    [Test]
+    public void LoadArray_OfAnImage_Throws()
+    {
+        AssertNotSupported(() => CreateLoader([0x89, 0x50, 0x4E, 0x47]).LoadArray(Path), "load an image with Load.");
     }
 
     [Test]
-    public void LoadKtx2Array_OfAnotherKindOfFile_Throws()
+    public void Load_OfAnImage_UploadsItsPixelsAsSrgb()
     {
-        AssertMalformed([0x89, 0x50, 0x4E, 0x47], "not a KTX 2.0 file");
+        Texture texture = CreateLoader(Convert.FromBase64String(Png)).Load(Path);
+        _gpuMemorySystem.Submit();
+
+        Assert.That((texture.Format, Convert.ToHexString(_device.ReadTexture(texture))), Is.EqualTo((TextureFormat.R8G8B8A8UnormSrgb, "1080F0FF")));
+    }
+
+    // An app can register an image loader that makes its images or reads them from elsewhere.
+    [Test]
+    public void Load_OfAPathOnlyTheImageLoaderKnows_LoadsTheImage()
+    {
+        TextureLoader loader = new(new GeneratedImageLoader(), _gpuMemorySystem, DictionaryContentSource.Empty, _device);
+
+        Assert.That(loader.Load("generated/red").Size, Is.EqualTo(new ShortSize(1, 1)));
+    }
+
+    [Test]
+    public void Load_OfAKtx2FileInAZipArchive_Loads()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string archivePath = System.IO.Path.Combine(directory, "Content.pk3");
+            using (ZipArchive archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+            {
+                using Stream entry = archive.CreateEntry(Path).Open();
+                entry.Write(CreateSingleTextureFile());
+            }
+
+            using ZipContentSource contentSource = ZipContentSource.Create(archivePath);
+            TextureLoader loader = new(new SdlImageLoader(contentSource), _gpuMemorySystem, contentSource, _device);
+
+            Assert.That(loader.Load(Path).Format, Is.EqualTo(TextureFormat.Bc7RgbaUnormSrgb));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Test]
+    public void Load_OfAKtx2FileInTheFormatAskedFor_Loads()
+    {
+        Texture texture = CreateLoader(CreateSingleTextureFile()).Load(Path, TextureFormat.Bc7RgbaUnormSrgb);
+
+        Assert.That(texture.Format, Is.EqualTo(TextureFormat.Bc7RgbaUnormSrgb));
+    }
+
+    [Test]
+    public void Load_OfAKtx2FileInAnotherFormatThanAskedFor_Throws()
+    {
+        AssertNotSupported(() => CreateLoader(CreateSingleTextureFile()).Load(Path, TextureFormat.R8G8B8A8UnormSrgb), "cannot be loaded as R8G8B8A8UnormSrgb");
+    }
+
+    [Test]
+    public void Load_OfAKtx2FileWithGeneratedMipmaps_Throws()
+    {
+        AssertNotSupported(() => CreateLoader(CreateSingleTextureFile()).Load(Path, true), "mipmaps");
+    }
+
+    // The default format of an image must not count as one the caller asked for.
+    [Test]
+    public void Load_OfAKtx2FileWithoutGeneratedMipmaps_Loads()
+    {
+        Texture texture = CreateLoader(CreateSingleTextureFile()).Load(Path, false);
+
+        Assert.That(texture.Format, Is.EqualTo(TextureFormat.Bc7RgbaUnormSrgb));
     }
 
     // The header with the entry of the first level is 104 bytes long.
     [Test]
-    public void LoadKtx2Array_OfAFileCutInItsHeader_Throws()
+    public void LoadArray_OfAFileCutInItsHeader_Throws()
     {
         AssertMalformed(CreateFile()[..103], "header");
     }
 
     [Test]
-    public void LoadKtx2Array_OfAFileCutInItsBlocks_Throws()
+    public void LoadArray_OfAFileCutInItsBlocks_Throws()
     {
         AssertMalformed(CreateFile()[..^1], "texture data");
     }
@@ -178,14 +254,14 @@ public class LoadKtx2Tests
     // Cuts the only entry, which is 48 bytes long with its length.
     [TestCase(MetadataLength, 44u, "metadata entry")]
     [TestCase(MetadataLength, 2u, "metadata entry")]
-    public void LoadKtx2Array_OfAFileWhoseHeaderDoesNotFitItsContents_Throws(int field, uint value, string reason)
+    public void LoadArray_OfAFileWhoseHeaderDoesNotFitItsContents_Throws(int field, uint value, string reason)
     {
         AssertMalformed(CreateFile((field, value)), reason);
     }
 
     private void AssertMalformed(byte[] file, string reason)
     {
-        InvalidDataException? exception = Assert.Throws<InvalidDataException>(() => CreateLoader(file).LoadKtx2Array(Path));
+        InvalidDataException? exception = Assert.Throws<InvalidDataException>(() => CreateLoader(file).LoadArray(Path));
         Assert.That(exception!.Message, Does.Contain(Path).And.Contain(reason));
     }
 
@@ -233,5 +309,10 @@ public class LoadKtx2Tests
 
         byte[] file = CreateFile();
         return [.. CreateFile((MetadataOffset, (uint)file.Length), (MetadataLength, (uint)metadata.Count)), .. metadata];
+    }
+
+    private sealed class GeneratedImageLoader : IImageLoader
+    {
+        public Image Load(ReadOnlySpan<char> path) => new RawImage(new byte[4], new ShortSize(1, 1), PixelFormat.Abgr8888);
     }
 }
