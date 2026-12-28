@@ -4,19 +4,21 @@ namespace Pixely.Gpu;
 
 /// <summary>
 /// Loads sampled textures. A path that ends with <c>.ktx2</c> names a KTX 2.0 file, and any other path an image, such as a PNG.
-/// A KTX 2.0 file fixes its format and has no mipmaps, so a method that is asked for another format or for mipmaps throws
+/// A KTX 2.0 file fixes its format and gets no mipmaps, so a method that is asked for another format or for mipmaps throws
 /// <see cref="NotSupportedException"/>, see docs/textures.md.
 /// </summary>
 public interface ITextureLoader
 {
-    /// <summary>Loads an image as <see cref="TextureFormat.R8G8B8A8UnormSrgb"/>, or a KTX 2.0 file in its own format.</summary>
+    /// <summary>Loads an image as <see cref="TextureFormat.R8G8B8A8UnormSrgb"/>, or a KTX 2.0 file in its own format, which not every device takes, see <see cref="GpuDevice.IsTextureFormatSupported"/>.</summary>
+    /// <exception cref="InvalidDataException">The file is malformed.</exception>
+    /// <exception cref="NotSupportedException">The KTX 2.0 file holds a texture array or something else the loader does not support, or the device lacks its format.</exception>
     Texture Load(string path);
     Texture Load(Image image);
     Texture Load(string path, TextureFormat format);
     Texture Load(Image image, TextureFormat format);
 
     /// <summary>
-    /// Loads a sampled <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> texture, with the full chain of mipmaps when
+    /// Loads an image as a sampled <see cref="TextureFormat.R8G8B8A8UnormSrgb"/> texture, with the full chain of mipmaps when
     /// <paramref name="generateMipmaps"/> is true. See <see cref="GpuMemorySystem.CreateTexture(Image, TextureFormat, bool)"/>.
     /// </summary>
     Texture Load(string path, bool generateMipmaps);

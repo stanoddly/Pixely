@@ -19,8 +19,8 @@ public class TextureLoaderTests
     private const string Layer0 = "20FF3F000000FCFF03000000000000002000C0FF0F00FCFF0300000000000000";
     private const string Layer1 = "20000000F0FFFFFF030000000000000020FFFFFFFFFFFFFF0300000000000000";
 
-    // One pixel.
-    private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQaPjwHwAEpAKA9ht6wgAAAABJRU5ErkJggg==";
+    // 2 x 1 pixels.
+    private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGMQaPjwX8Eh4T8AEaMEPye+MfgAAAAASUVORK5CYII=";
 
     // Offsets of the header's fields.
     private const int VkFormat = 12;
@@ -172,7 +172,15 @@ public class TextureLoaderTests
         Texture texture = CreateLoader(Convert.FromBase64String(Png), "textures/picture.png").Load("textures/picture.png");
         _gpuMemorySystem.Submit();
 
-        Assert.That((texture.Format, Convert.ToHexString(_device.ReadTexture(texture))), Is.EqualTo((TextureFormat.R8G8B8A8UnormSrgb, "1080F0FF")));
+        Assert.That((texture.Format, Convert.ToHexString(_device.ReadTexture(texture))), Is.EqualTo((TextureFormat.R8G8B8A8UnormSrgb, "1080F0FF204060FF")));
+    }
+
+    [Test]
+    public void Load_OfAnImageWithAFormatAndMipmaps_HasBoth()
+    {
+        Texture texture = CreateLoader(Convert.FromBase64String(Png), "textures/picture.png").Load("textures/picture.png", TextureFormat.R8G8B8A8Unorm, true);
+
+        Assert.That((texture.Format, texture.LevelCount), Is.EqualTo((TextureFormat.R8G8B8A8Unorm, (ushort)2)));
     }
 
     [Test]
