@@ -5,7 +5,8 @@ namespace Pixely.Gpu;
 
 /// <summary>
 /// The block-compressed layers of a KTX 2.0 file, https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html. It reads only what
-/// Pixely can upload, one mip level of BC7 without supercompression, and refuses every other file.
+/// Pixely can upload, one mip level of BC7 without supercompression. It does not check the parts it has no use for, such as the
+/// data format descriptor.
 /// </summary>
 internal sealed class Ktx2File
 {
@@ -112,6 +113,11 @@ internal sealed class Ktx2File
         if (dataLength != expectedLength)
         {
             throw new InvalidDataException($"'{path}' has {dataLength} bytes of texture data, but {width}x{height} pixels in {Math.Max(layerCount, 1)} layers need {expectedLength}.");
+        }
+
+        if (dataOffset < HeaderLength + LevelIndexEntryLength)
+        {
+            throw new InvalidDataException($"'{path}' has its texture data at byte {dataOffset}, within its header.");
         }
 
         if (!IsWithinFile(file, dataOffset, dataLength))

@@ -38,7 +38,8 @@ A file that is malformed throws `InvalidDataException`, and one that Pixely or t
 - A width or height that is not a multiple of 4. Direct3D 12 refuses such a texture on some devices, and in the browser it would be rounded up, which shifts what is sampled.
 - Files with more than one mip level, cubemaps and 3D textures.
 - A `KTXorientation` other than `rd`, where the first row is the top one, and a `KTXswizzle` other than `rgba`. Blocks cannot be rearranged without unpacking them.
-- More layers than the device takes. WebGPU guarantees 256, and Pixely's browser page does not ask for more.
+
+The size and the number of layers are not checked against the device's limits. In the browser they are 8192 pixels a side and 256 layers, and a texture above them causes a WebGPU error in the console instead of an exception.
 
 ## Mipmaps
 

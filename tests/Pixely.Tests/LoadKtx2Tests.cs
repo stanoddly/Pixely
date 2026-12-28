@@ -172,7 +172,8 @@ public class LoadKtx2Tests
 
     [TestCase(LayerCount, 3u, "need 96")]
     [TestCase(DataLength, 48u, "48 bytes")]
-    [TestCase(DataOffset, uint.MaxValue, "texture data")]
+    [TestCase(DataOffset, uint.MaxValue, "past the end")]
+    [TestCase(DataOffset, 103u, "within its header")]
     [TestCase(MetadataLength, 1000u, "metadata")]
     // Cuts the only entry, which is 48 bytes long with its length.
     [TestCase(MetadataLength, 44u, "metadata entry")]
