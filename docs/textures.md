@@ -32,7 +32,7 @@ bool hasBc7 = gpuDevice.IsTextureFormatSupported(TextureFormat.Bc7RgbaUnormSrgb,
 Texture photo = hasBc7 ? textureLoader.LoadKtx2("textures/leaves.ktx2") : textureLoader.Load("textures/leaves.png");
 ```
 
-A file that is malformed throws `InvalidDataException`, and one that Pixely or the device does not support throws `NotSupportedException`. Both name the file and the reason. These are not supported:
+A file that is truncated, or whose header does not fit its contents, throws `InvalidDataException`. One that Pixely or the device does not support throws `NotSupportedException`. Both name the file and the reason. Pixely does not validate the parts of a file it does not use; Khronos's `ktx validate` checks a whole file. These are not supported:
 
 - Formats other than BC7, supercompression and Basis Universal.
 - A width or height that is not a multiple of 4. Direct3D 12 refuses such a texture on some devices, and in the browser it would be rounded up, which shifts what is sampled.
