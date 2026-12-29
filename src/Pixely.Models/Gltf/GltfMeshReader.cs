@@ -13,8 +13,9 @@ internal static class GltfMeshReader
     public static ImmutableArray<MeshData> ReadMeshes(GltfRootDto root, AccessorReader accessors)
     {
         GltfMeshDto[] meshDtos = root.Meshes ?? [];
-        int materialCount = root.Materials?.Length ?? 0;
+        GltfMaterialDto[] materials = root.Materials ?? [];
         SharedArrays shared = new();
+        TangentGenerator tangentGenerator = new(accessors);
         ImmutableArray<MeshData>.Builder meshes = ImmutableArray.CreateBuilder<MeshData>(meshDtos.Length);
 
         for (int meshIndex = 0; meshIndex < meshDtos.Length; meshIndex++)
@@ -29,7 +30,7 @@ internal static class GltfMeshReader
             for (int primitiveIndex = 0; primitiveIndex < primitiveDtos.Length; primitiveIndex++)
             {
                 string name = $"meshes[{meshIndex}].primitives[{primitiveIndex}]";
-                primitives.Add(ReadPrimitive(primitiveDtos[primitiveIndex], name, materialCount, accessors, shared));
+                primitives.Add(ReadPrimitive(primitiveDtos[primitiveIndex], name, materials, accessors, shared, tangentGenerator));
             }
 
             meshes.Add(new MeshData(meshDtos[meshIndex].Name, primitives.MoveToImmutable()));
@@ -38,7 +39,7 @@ internal static class GltfMeshReader
         return meshes.MoveToImmutable();
     }
 
-    private static PrimitiveData ReadPrimitive(GltfPrimitiveDto primitive, string name, int materialCount, AccessorReader accessors, SharedArrays shared)
+    private static PrimitiveData ReadPrimitive(GltfPrimitiveDto primitive, string name, GltfMaterialDto[] materials, AccessorReader accessors, SharedArrays shared, TangentGenerator tangentGenerator)
     {
         int mode = primitive.Mode ?? TrianglesMode;
         if (mode != TrianglesMode)
@@ -51,7 +52,7 @@ internal static class GltfMeshReader
             throw new NotSupportedException($"{name}: morph targets are not supported.");
         }
 
-        if (primitive.Material is { } material && (material < 0 || material >= materialCount))
+        if (primitive.Material is { } material && (material < 0 || material >= materials.Length))
         {
             throw new InvalidDataException($"{name}: material {material} is out of range.");
         }
@@ -84,6 +85,12 @@ internal static class GltfMeshReader
         }
 
         bool hasTexCoords = attributes.TryGetValue("TEXCOORD_0", out int texCoordAccessor);
+        bool hasNormalTexture = primitive.Material is { } materialIndex && materials[materialIndex].NormalTexture is not null;
+        if (hasNormalTexture && !hasTexCoords)
+        {
+            throw new InvalidDataException($"{name}: its material has a normalTexture, but the primitive has no TEXCOORD_0.");
+        }
+
         (int Position, int Normal, int? TexCoord) vertexKey = (positionAccessor, normalAccessor, hasTexCoords ? texCoordAccessor : null);
         if (!shared.Vertices.TryGetValue(vertexKey, out PositionTextureNormalVertex[]? vertices))
         {
@@ -137,7 +144,103 @@ internal static class GltfMeshReader
             }
         }
 
-        return new PrimitiveData(vertices, skin, indices.Indices16, indices.Indices32, primitive.Material, maxJoint);
+        TangentVertex[]? tangents = null;
+        if (hasNormalTexture)
+        {
+            if (attributes.TryGetValue("TANGENT", out int tangentAccessor))
+            {
+                if (!shared.Tangents.TryGetValue(tangentAccessor, out tangents))
+                {
+                    tangents = ReadTangents(name, tangentAccessor, accessors);
+                    shared.Tangents.Add(tangentAccessor, tangents);
+                }
+
+                CheckCount(name, "TANGENT", tangents.Length, vertexCount);
+            }
+            else
+            {
+                (int Position, int Normal, int TexCoord, int? Joints, int? Weights, int? Indices) meshKey =
+                    (positionAccessor, normalAccessor, texCoordAccessor, hasJoints ? jointsAccessor : null, hasJoints ? weightsAccessor : null, primitive.Indices);
+                if (!shared.TangentMeshes.TryGetValue(meshKey, out TangentMesh? tangentMesh))
+                {
+                    tangentMesh = GenerateTangents(vertices, skin, indices, $"{name}: generating tangents, which a primitive with TANGENT does not need", accessors, tangentGenerator);
+                    shared.TangentMeshes.Add(meshKey, tangentMesh);
+                }
+
+                (vertices, skin, tangents, indices) = tangentMesh;
+            }
+        }
+
+        return new PrimitiveData(vertices, skin, tangents, indices.Indices16, indices.Indices32, primitive.Material, maxJoint);
+    }
+
+    private static TangentVertex[] ReadTangents(string name, int tangentAccessor, AccessorReader accessors)
+    {
+        float[] values = accessors.ReadFloats(tangentAccessor, AccessorUse.Tangent);
+        int vertexCount = values.Length / 4;
+        accessors.Charge((long)vertexCount * Unsafe.SizeOf<TangentVertex>(), name);
+        TangentVertex[] tangents = new TangentVertex[vertexCount];
+        for (int vertex = 0; vertex < vertexCount; vertex++)
+        {
+            float sign = values[vertex * 4 + 3];
+            if (sign is not (1 or -1))
+            {
+                throw new InvalidDataException($"{name}: the tangent of vertex {vertex} has a W of {sign}; it must be 1 or -1.");
+            }
+
+            Vector4 direction = new(values[vertex * 4], values[vertex * 4 + 1], values[vertex * 4 + 2], 0);
+            tangents[vertex] = new TangentVertex(GltfValues.Normalize(direction, name, $"the tangent of vertex {vertex}") with { W = sign });
+        }
+
+        return tangents;
+    }
+
+    // Generated tangents belong to the corners of triangles, and corners that share a vertex can have different ones, such as where the
+    // texture is mirrored. So the primitive is rebuilt with one vertex for each pair of a vertex and a tangent its triangles use.
+    private static TangentMesh GenerateTangents(PositionTextureNormalVertex[] vertices, SkinVertex[]? skin, IndexArrays indices, string name, AccessorReader accessors, TangentGenerator tangentGenerator)
+    {
+        Vector4[] cornerTangents = tangentGenerator.Generate(vertices, indices, name);
+
+        // The size in the new arrays and in the dictionary.
+        int vertexSize = Unsafe.SizeOf<PositionTextureNormalVertex>() + Unsafe.SizeOf<TangentVertex>() + (skin is null ? 0 : Unsafe.SizeOf<SkinVertex>())
+                         + Unsafe.SizeOf<(int, Vector4)>() + 4 * sizeof(int);
+        accessors.Charge(indices.Length * (long)sizeof(uint), name);
+        uint[] newIndices = new uint[indices.Length];
+        Dictionary<(int Vertex, Vector4 Tangent), int> newVertices = new();
+        for (int corner = 0; corner < newIndices.Length; corner++)
+        {
+            (int Vertex, Vector4 Tangent) key = (indices[corner], cornerTangents[corner]);
+            if (!newVertices.TryGetValue(key, out int newVertex))
+            {
+                accessors.Charge(vertexSize, name);
+                newVertex = newVertices.Count;
+                newVertices.Add(key, newVertex);
+            }
+
+            newIndices[corner] = (uint)newVertex;
+        }
+
+        PositionTextureNormalVertex[] splitVertices = new PositionTextureNormalVertex[newVertices.Count];
+        SkinVertex[]? splitSkin = skin is null ? null : new SkinVertex[newVertices.Count];
+        TangentVertex[] tangents = new TangentVertex[newVertices.Count];
+        foreach (((int source, Vector4 tangent), int newVertex) in newVertices)
+        {
+            splitVertices[newVertex] = vertices[source];
+            tangents[newVertex] = new TangentVertex(tangent);
+            if (splitSkin is not null)
+            {
+                splitSkin[newVertex] = skin![source];
+            }
+        }
+
+        // 16-bit indices address 65,535 vertices, as in CreateSequentialIndices.
+        if (newVertices.Count > ushort.MaxValue)
+        {
+            return new TangentMesh(splitVertices, splitSkin, tangents, new IndexArrays(null, newIndices));
+        }
+
+        accessors.Charge(indices.Length * (long)sizeof(ushort), name);
+        return new TangentMesh(splitVertices, splitSkin, tangents, new IndexArrays(Array.ConvertAll(newIndices, index => (ushort)index), null));
     }
 
     private static PositionTextureNormalVertex[] ReadVertices(string name, int positionAccessor, int normalAccessor, int? texCoordAccessor, AccessorReader accessors)
@@ -279,10 +382,20 @@ internal static class GltfMeshReader
     {
         public Dictionary<(int Position, int Normal, int? TexCoord), PositionTextureNormalVertex[]> Vertices { get; } = new();
         public Dictionary<(int Joints, int Weights), (SkinVertex[] Skin, int MaxJoint)> Skins { get; } = new();
+        public Dictionary<int, TangentVertex[]> Tangents { get; } = new();
+        public Dictionary<(int Position, int Normal, int TexCoord, int? Joints, int? Weights, int? Indices), TangentMesh> TangentMeshes { get; } = new();
         public Dictionary<int, (IndexArrays Indices, uint MaxIndex)> Indices { get; } = new();
         public Dictionary<int, IndexArrays> SequentialIndices { get; } = new();
     }
 
-    // Exactly one of the two is set.
-    private readonly record struct IndexArrays(ushort[]? Indices16, uint[]? Indices32);
+    // The arrays of a primitive whose tangents were generated.
+    private sealed record TangentMesh(PositionTextureNormalVertex[] Vertices, SkinVertex[]? Skin, TangentVertex[] Tangents, IndexArrays Indices);
+}
+
+// Exactly one of the two is set.
+internal readonly record struct IndexArrays(ushort[]? Indices16, uint[]? Indices32)
+{
+    public int Length => Indices16?.Length ?? Indices32!.Length;
+
+    public int this[int corner] => Indices16 is { } narrow ? narrow[corner] : (int)Indices32![corner];
 }

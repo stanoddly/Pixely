@@ -2,6 +2,18 @@
 
 Design decisions with the constraints that decided them and their known costs, newest first.
 
+## 2026-12-29: The model loader generates missing tangents with its own port of MikkTSpace
+
+A primitive whose material has a normal texture gets a `TangentVertex` buffer, from the file's `TANGENT` or generated (`docs/models.md`).
+
+- A normal map looks right only with the tangents it was baked for. glTF recommends MikkTSpace for files without `TANGENT`, and common tools bake for it, so another algorithm would show seams.
+- The port is managed code, as the rest of the reader is, so the desktop, NativeAOT and the browser share it. The C original would need a native archive for every platform. It also recurses through the triangles around a vertex, and a model file is untrusted data: enough of them overflow the stack, which ends the process.
+- The tangents are in a vertex buffer of their own, like `SkinVertex`, and only for primitives that need them. Pipelines and shaders without normal maps stay as they are.
+- A generated tangent belongs to a corner of a triangle, so the primitive is rebuilt with only the vertices its triangles use. Appending the split vertices to a copy of the shared ones would copy all of them for every primitive that shares them.
+- What is left of the original's quadratic work has a fixed limit per file instead of one relative to the file's size, because its cost depends on the triangles around one vertex, not on their total.
+
+Cost: a file with a normal texture that Pixely cannot read, such as an external one, used to load without it and now fails. Generation takes about half a second for a million triangles in a Release build on a desktop. The vertices and indices of such a primitive differ from the file's. The port finds neighbors that the original misses at its last vertex, because the original leaves the last edges unsorted, so a few tangents there can differ from a bake.
+
 ## 2026-12-28: BC7 textures load from KTX 2.0 files, which Pixely reads itself
 
 `ITextureLoader.Load` and `LoadArray` read a KTX 2.0 file and upload its BC7 blocks as they are (`docs/textures.md`).

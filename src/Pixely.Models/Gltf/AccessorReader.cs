@@ -6,6 +6,7 @@ internal enum AccessorUse
 {
     Position,
     Normal,
+    Tangent,
     TexCoord,
     Joints,
     Weights,
@@ -230,7 +231,7 @@ internal sealed class AccessorReader
             throw new InvalidDataException($"{name}: the buffer view's byteStride {stride} is smaller than the {elementSize}-byte element.");
         }
 
-        if (use is AccessorUse.Position or AccessorUse.Normal or AccessorUse.TexCoord or AccessorUse.Joints or AccessorUse.Weights
+        if (use is AccessorUse.Position or AccessorUse.Normal or AccessorUse.Tangent or AccessorUse.TexCoord or AccessorUse.Joints or AccessorUse.Weights
             && ((bufferViewOffset + accessorOffset) % 4 != 0 || stride % 4 != 0))
         {
             throw new InvalidDataException($"{name}: vertex attribute elements must start on 4-byte boundaries.");
@@ -285,6 +286,7 @@ internal sealed class AccessorReader
         bool allowed = use switch
         {
             AccessorUse.Position or AccessorUse.Normal or AccessorUse.TranslationOrScaleOutput => type == "VEC3" && componentType == Float,
+            AccessorUse.Tangent => type == "VEC4" && componentType == Float,
             AccessorUse.TexCoord => type == "VEC2" && (componentType == Float || (normalized && componentType is UnsignedByte or UnsignedShort)),
             AccessorUse.Joints => type == "VEC4" && !normalized && componentType is UnsignedByte or UnsignedShort,
             AccessorUse.Weights => type == "VEC4" && (componentType == Float || (normalized && componentType is UnsignedByte or UnsignedShort)),

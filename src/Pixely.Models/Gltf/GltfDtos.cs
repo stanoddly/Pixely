@@ -98,6 +98,7 @@ internal sealed record GltfMaterialDto
 {
     public string? Name { get; init; }
     public GltfPbrMetallicRoughnessDto? PbrMetallicRoughness { get; init; }
+    public GltfNormalTextureInfoDto? NormalTexture { get; init; }
     public string? AlphaMode { get; init; }
     public float? AlphaCutoff { get; init; }
     public bool? DoubleSided { get; init; }
@@ -109,10 +110,15 @@ internal sealed record GltfPbrMetallicRoughnessDto
     public GltfTextureInfoDto? BaseColorTexture { get; init; }
 }
 
-internal sealed record GltfTextureInfoDto
+internal record GltfTextureInfoDto
 {
     public int? Index { get; init; }
     public int? TexCoord { get; init; }
+}
+
+internal sealed record GltfNormalTextureInfoDto : GltfTextureInfoDto
+{
+    public float? Scale { get; init; }
 }
 
 internal sealed record GltfTextureDto
