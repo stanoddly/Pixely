@@ -18,30 +18,26 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
     private static readonly Vector3 _cameraTarget = new(0, 0.75f, 0);
     private static readonly Vector3 _lightDirection = Vector3.Normalize(new Vector3(-0.4f, -0.6f, -1f));
 
-    // Left: mirrored on X, so it draws with clockwise front faces. Middle: as loaded. Right: drawn as if double-sided, with no culling.
-    private static readonly ModelCopy[] _copies =
-    [
-        new(Matrix4x4.CreateScale(-1, 1, 1) * Matrix4x4.CreateTranslation(-1.4f, 0, 0), ForceDoubleSided: false),
-        new(Matrix4x4.Identity, ForceDoubleSided: false),
-        new(Matrix4x4.CreateTranslation(1.4f, 0, 0), ForceDoubleSided: true)
-    ];
-
-    private readonly AnimatedModel _animatedModel;
-    private readonly ImmutableArray<int> _meshNodes;
+    private readonly ImmutableArray<ModelCopy> _copies;
     private readonly GpuDevice _gpuDevice;
     private readonly Pipelines _staticPipelines;
     private readonly Pipelines _skinnedPipelines;
+    private readonly Pipelines _staticNormalMappedPipelines;
+    private readonly Pipelines _skinnedNormalMappedPipelines;
     private readonly Texture _whiteTexture;
     private readonly Dictionary<SamplerConfig, Sampler> _samplers = new();
     private Texture? _depthBuffer;
 
-    private ModelRenderer(AnimatedModel animatedModel, ImmutableArray<int> meshNodes, GpuDevice gpuDevice, Pipelines staticPipelines, Pipelines skinnedPipelines, Texture whiteTexture)
+    private ModelRenderer(
+        ImmutableArray<ModelCopy> copies, GpuDevice gpuDevice, Pipelines staticPipelines, Pipelines skinnedPipelines,
+        Pipelines staticNormalMappedPipelines, Pipelines skinnedNormalMappedPipelines, Texture whiteTexture)
     {
-        _animatedModel = animatedModel;
-        _meshNodes = meshNodes;
+        _copies = copies;
         _gpuDevice = gpuDevice;
         _staticPipelines = staticPipelines;
         _skinnedPipelines = skinnedPipelines;
+        _staticNormalMappedPipelines = staticNormalMappedPipelines;
+        _skinnedNormalMappedPipelines = skinnedNormalMappedPipelines;
         _whiteTexture = whiteTexture;
     }
 
@@ -65,11 +61,11 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
             .SetDepthBuffer(_depthBuffer, _depthSettings)
             .Build();
 
-        ModelInstance instance = _animatedModel.Instance;
-        Model model = instance.Model;
         foreach (ModelCopy copy in _copies)
         {
-            foreach (int nodeIndex in _meshNodes)
+            ModelInstance instance = copy.Instance;
+            Model model = instance.Model;
+            foreach (int nodeIndex in copy.MeshNodes)
             {
                 ModelNode node = model.Nodes[nodeIndex];
                 int? skin = node.Skin;
@@ -84,7 +80,15 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
                     ModelMaterial material = primitive.Material is { } materialIndex ? model.Materials[materialIndex] : ModelMaterial.Default;
                     bool doubleSided = material.DoubleSided || copy.ForceDoubleSided;
 
-                    renderPass.BindGraphicsPipeline((skin is null ? _staticPipelines : _skinnedPipelines).Select(doubleSided, winding));
+                    // A primitive has tangents exactly when its material has a normal texture.
+                    Pipelines pipelines = (skin, primitive.Tangents) switch
+                    {
+                        (null, null) => _staticPipelines,
+                        (null, _) => _staticNormalMappedPipelines,
+                        (_, null) => _skinnedPipelines,
+                        _ => _skinnedNormalMappedPipelines
+                    };
+                    renderPass.BindGraphicsPipeline(pipelines.Select(doubleSided, winding));
                     renderPass.BindVertexBuffer(0, primitive.Vertices);
                     if (skin is not null)
                     {
@@ -92,14 +96,24 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
                         renderPass.BindVertexStorageBuffer(instance.GetJointBuffer(skin.Value));
                     }
 
+                    if (primitive.Tangents is not null)
+                    {
+                        // The last slot of the draw's pipeline. A static draw can have a primitive with a skin, so primitive.Skin does not tell.
+                        renderPass.BindVertexBuffer(skin is null ? 1u : 2u, primitive.Tangents);
+                    }
+
                     renderPass.BindIndexBuffer(primitive.Indices);
                     // The glTF default for a missing texture is white, so the factor alone gives the color.
                     ModelTexture? texture = material.BaseColorTexture;
                     renderPass.BindFragmentSampler(texture?.Texture ?? _whiteTexture, GetSampler(texture?.Sampler ?? SamplerConfig.Linear));
+                    if (material.NormalTexture is { } normalTexture)
+                    {
+                        renderPass.BindFragmentSamplers([normalTexture.Texture], GetSampler(normalTexture.Sampler), slot: 1);
+                    }
 
                     float alphaCutoff = material.AlphaMode == AlphaMode.Mask ? material.AlphaCutoff : -1f;
                     commandBuffer.PushFragmentUniformData(0, new FragmentConstants(
-                        material.BaseColorFactor, new Vector4(_lightDirection, 0), new Vector4(_cameraPosition, 1), alphaCutoff));
+                        material.BaseColorFactor, new Vector4(_lightDirection, 0), new Vector4(_cameraPosition, 1), alphaCutoff, material.NormalScale, doubleSided || winding == Winding.Mixed ? 1 : 0));
 
                     renderPass.DrawIndexedPrimitive();
                 }
@@ -134,20 +148,39 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
         return sampler;
     }
 
-    public static ModelRenderer Create(AnimatedModel animatedModel, GpuDevice gpuDevice, GraphicsPipelineBuilder graphicsPipelineBuilder, GpuMemorySystem gpuMemorySystem)
+    public static ModelRenderer Create(AnimatedModels animatedModels, GpuDevice gpuDevice, GraphicsPipelineBuilder graphicsPipelineBuilder, GpuMemorySystem gpuMemorySystem)
     {
-        Pipelines staticPipelines = Pipelines.Build(graphicsPipelineBuilder, "shaders/model_static", skinned: false);
-        Pipelines skinnedPipelines = Pipelines.Build(graphicsPipelineBuilder, "shaders/model_skinned", skinned: true);
+        Pipelines staticPipelines = Pipelines.Build(graphicsPipelineBuilder, "shaders/model_static", skinned: false, normalMapped: false);
+        Pipelines skinnedPipelines = Pipelines.Build(graphicsPipelineBuilder, "shaders/model_skinned", skinned: true, normalMapped: false);
+        Pipelines staticNormalMappedPipelines = Pipelines.Build(graphicsPipelineBuilder, "shaders/model_static_normal", skinned: false, normalMapped: true);
+        Pipelines skinnedNormalMappedPipelines = Pipelines.Build(graphicsPipelineBuilder, "shaders/model_skinned_normal", skinned: true, normalMapped: true);
         Texture whiteTexture = gpuMemorySystem.CreateTexture(new RawImage([255, 255, 255, 255], new ShortSize(1, 1), PixelFormat.Abgr8888), TextureFormat.R8G8B8A8UnormSrgb);
-        // The default scene, or the first one when the file names none, as glTF viewers do.
-        Model model = animatedModel.Instance.Model;
-        ImmutableArray<int> meshNodes = model.Scenes.IsEmpty ? [] : model.Scenes[model.DefaultScene ?? 0].MeshNodes;
-        return new ModelRenderer(animatedModel, meshNodes, gpuDevice, staticPipelines, skinnedPipelines, whiteTexture);
+        Matrix4x4 mirror = Matrix4x4.CreateScale(-1, 1, 1);
+        // The men, left: mirrored on X, so it draws with clockwise front faces. Middle: as loaded. Right: drawn as if double-sided, with
+        // no culling. The columns stand between them, left: mirrored and drawn as if double-sided. Right: as loaded.
+        ImmutableArray<ModelCopy> copies =
+        [
+            ModelCopy.Create(animatedModels.Man, mirror * Matrix4x4.CreateTranslation(-1.4f, 0, 0), forceDoubleSided: false),
+            ModelCopy.Create(animatedModels.Man, Matrix4x4.Identity, forceDoubleSided: false),
+            ModelCopy.Create(animatedModels.Man, Matrix4x4.CreateTranslation(1.4f, 0, 0), forceDoubleSided: true),
+            ModelCopy.Create(animatedModels.Column, mirror * Matrix4x4.CreateTranslation(-0.75f, 0, -0.4f), forceDoubleSided: true),
+            ModelCopy.Create(animatedModels.Column, Matrix4x4.CreateTranslation(0.75f, 0, -0.4f), forceDoubleSided: false)
+        ];
+        return new ModelRenderer(copies, gpuDevice, staticPipelines, skinnedPipelines, staticNormalMappedPipelines, skinnedNormalMappedPipelines, whiteTexture);
     }
 
-    // One copy of the model on screen: where it stands, and whether it is drawn as if its materials were double-sided. The copies
-    // share one pose, since they show the same model at the same time.
-    private sealed record ModelCopy(Matrix4x4 Placement, bool ForceDoubleSided);
+    // One copy of a model on screen: where it stands, and whether it is drawn as if its materials were double-sided. The copies of a
+    // model share one instance, and so one pose, since they show the same moment.
+    private sealed record ModelCopy(ModelInstance Instance, ImmutableArray<int> MeshNodes, Matrix4x4 Placement, bool ForceDoubleSided)
+    {
+        public static ModelCopy Create(ModelInstance instance, Matrix4x4 placement, bool forceDoubleSided)
+        {
+            // The default scene, or the first one when the file names none, as glTF viewers do.
+            Model model = instance.Model;
+            ImmutableArray<int> meshNodes = model.Scenes.IsEmpty ? [] : model.Scenes[model.DefaultScene ?? 0].MeshNodes;
+            return new ModelCopy(instance, meshNodes, placement, forceDoubleSided);
+        }
+    }
 
     // One program in the three states a draw can need: culling back faces that wind either way, or no culling.
     private sealed record Pipelines(GraphicsPipeline CounterClockwise, GraphicsPipeline Clockwise, GraphicsPipeline NoCulling)
@@ -159,17 +192,22 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
             _ => NoCulling
         };
 
-        public static Pipelines Build(GraphicsPipelineBuilder builder, string program, bool skinned) => new(
-            Build(builder, program, skinned, CullMode.Back, FrontFace.CounterClockwise),
-            Build(builder, program, skinned, CullMode.Back, FrontFace.Clockwise),
-            Build(builder, program, skinned, CullMode.None, FrontFace.CounterClockwise));
+        public static Pipelines Build(GraphicsPipelineBuilder builder, string program, bool skinned, bool normalMapped) => new(
+            Build(builder, program, skinned, normalMapped, CullMode.Back, FrontFace.CounterClockwise),
+            Build(builder, program, skinned, normalMapped, CullMode.Back, FrontFace.Clockwise),
+            Build(builder, program, skinned, normalMapped, CullMode.None, FrontFace.CounterClockwise));
 
-        private static GraphicsPipeline Build(GraphicsPipelineBuilder builder, string program, bool skinned, CullMode cullMode, FrontFace frontFace)
+        private static GraphicsPipeline Build(GraphicsPipelineBuilder builder, string program, bool skinned, bool normalMapped, CullMode cullMode, FrontFace frontFace)
         {
             builder.AddVertexBufferConfig<PositionTextureNormalVertex>();
             if (skinned)
             {
                 builder.AddVertexBufferConfig<SkinVertex>();
+            }
+
+            if (normalMapped)
+            {
+                builder.AddVertexBufferConfig<TangentVertex>();
             }
 
             return builder
@@ -187,9 +225,8 @@ public sealed class ModelRenderer : IRenderer<BasicRenderContext>
 
     // Matches FragmentConstants in model_common.slang, padded to 64 bytes.
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct FragmentConstants(LinearColor BaseColorFactor, Vector4 LightDirection, Vector4 CameraPosition, float AlphaCutoff)
+    private readonly record struct FragmentConstants(LinearColor BaseColorFactor, Vector4 LightDirection, Vector4 CameraPosition, float AlphaCutoff, float NormalScale, float DrawsBackFaces)
     {
-        private readonly float _padding0;
-        private readonly ulong _padding1;
+        private readonly float _padding;
     }
 }

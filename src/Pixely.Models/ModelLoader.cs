@@ -42,6 +42,7 @@ public sealed class ModelLoader : IModelLoader
         // Primitives that read the same accessors share their arrays, and so their buffers. Arrays compare by reference.
         Dictionary<PositionTextureNormalVertex[], GpuVertexBuffer<PositionTextureNormalVertex>> vertexBuffers = new();
         Dictionary<SkinVertex[], GpuVertexBuffer<SkinVertex>> skinBuffers = new();
+        Dictionary<TangentVertex[], GpuVertexBuffer<TangentVertex>> tangentBuffers = new();
         Dictionary<object, GpuIndexBuffer> indexBuffers = new();
 
         ImmutableArray<ModelMesh>.Builder meshes = ImmutableArray.CreateBuilder<ModelMesh>(meshData.Length);
@@ -63,6 +64,13 @@ public sealed class ModelLoader : IModelLoader
                     skinBuffers.Add(skinVertices, skin);
                 }
 
+                GpuVertexBuffer<TangentVertex>? tangents = null;
+                if (primitive.Tangents is { } tangentVertices && !tangentBuffers.TryGetValue(tangentVertices, out tangents))
+                {
+                    tangents = scope.Add(_gpuMemorySystem.CreateVertexBuffer<TangentVertex>(tangentVertices));
+                    tangentBuffers.Add(tangentVertices, tangents);
+                }
+
                 object indexArray = (object?)primitive.Indices16 ?? primitive.Indices32!;
                 if (!indexBuffers.TryGetValue(indexArray, out GpuIndexBuffer? indices))
                 {
@@ -72,7 +80,7 @@ public sealed class ModelLoader : IModelLoader
                     indexBuffers.Add(indexArray, indices);
                 }
 
-                primitives.Add(new ModelPrimitive(vertices, skin, indices, primitive.Material));
+                primitives.Add(new ModelPrimitive(vertices, skin, tangents, indices, primitive.Material));
             }
 
             meshes.Add(new ModelMesh(mesh.Name, primitives.MoveToImmutable()));
@@ -83,40 +91,57 @@ public sealed class ModelLoader : IModelLoader
 
     private ImmutableArray<ModelMaterial> UploadMaterials(ImmutableArray<MaterialData> materialData, ImmutableArray<ReadOnlyMemory<byte>> images, ResourceScope scope)
     {
-        // Materials that share an image share its texture, and so do images with the same buffer view bytes, which compare equal.
-        Dictionary<ReadOnlyMemory<byte>, Texture> textures = new();
-        // A shared texture gets mipmaps when any of its samplers reads past the first level.
-        HashSet<ReadOnlyMemory<byte>> imagesWithMipmaps = new();
+        // glTF base color textures are sRGB, so sampling returns linear values. Normal maps hold directions, which are linear as stored.
+        const TextureFormat baseColorFormat = TextureFormat.R8G8B8A8UnormSrgb;
+        const TextureFormat normalFormat = TextureFormat.R8G8B8A8Unorm;
+
+        // Materials that use an image in the same format share its texture, and so do images with the same buffer view bytes, which
+        // compare equal. A shared texture gets mipmaps when any of its samplers reads past the first level.
+        Dictionary<(ReadOnlyMemory<byte> EncodedImage, TextureFormat Format), Texture> textures = new();
+        HashSet<(ReadOnlyMemory<byte> EncodedImage, TextureFormat Format)> imagesWithMipmaps = new();
         foreach (MaterialData material in materialData)
         {
-            if (material.BaseColorImage is { } imageIndex && material.BaseColorSampler.MaxLod >= 1)
-            {
-                imagesWithMipmaps.Add(images[imageIndex]);
-            }
+            FindMipmaps(material.BaseColorTexture, baseColorFormat);
+            FindMipmaps(material.NormalTexture, normalFormat);
         }
 
         ImmutableArray<ModelMaterial>.Builder materials = ImmutableArray.CreateBuilder<ModelMaterial>(materialData.Length);
-
         foreach (MaterialData material in materialData)
         {
-            ModelTexture? baseColorTexture = null;
-            if (material.BaseColorImage is { } imageIndex)
+            ModelTexture? baseColorTexture = Upload(material.BaseColorTexture, baseColorFormat);
+            materials.Add(new ModelMaterial(material.Name, material.BaseColorFactor, baseColorTexture, material.AlphaMode, material.AlphaCutoff, material.DoubleSided)
             {
-                ReadOnlyMemory<byte> encodedImage = images[imageIndex];
-                if (!textures.TryGetValue(encodedImage, out Texture? texture))
-                {
-                    using Image image = _imageDecoder.Decode(encodedImage.Span);
-                    // glTF base color textures are sRGB, so sampling returns linear values.
-                    texture = scope.Add(_gpuMemorySystem.CreateTexture(image, TextureFormat.R8G8B8A8UnormSrgb, imagesWithMipmaps.Contains(encodedImage)));
-                    textures.Add(encodedImage, texture);
-                }
-
-                baseColorTexture = new ModelTexture(texture, material.BaseColorSampler);
-            }
-
-            materials.Add(new ModelMaterial(material.Name, material.BaseColorFactor, baseColorTexture, material.AlphaMode, material.AlphaCutoff, material.DoubleSided));
+                NormalTexture = Upload(material.NormalTexture, normalFormat),
+                NormalScale = material.NormalScale
+            });
         }
 
         return materials.MoveToImmutable();
+
+        void FindMipmaps(TextureData? texture, TextureFormat format)
+        {
+            if (texture is not null && texture.Sampler.MaxLod >= 1)
+            {
+                imagesWithMipmaps.Add((images[texture.Image], format));
+            }
+        }
+
+        ModelTexture? Upload(TextureData? textureData, TextureFormat format)
+        {
+            if (textureData is null)
+            {
+                return null;
+            }
+
+            (ReadOnlyMemory<byte> EncodedImage, TextureFormat Format) key = (images[textureData.Image], format);
+            if (!textures.TryGetValue(key, out Texture? texture))
+            {
+                using Image image = _imageDecoder.Decode(key.EncodedImage.Span);
+                texture = scope.Add(_gpuMemorySystem.CreateTexture(image, format, imagesWithMipmaps.Contains(key)));
+                textures.Add(key, texture);
+            }
+
+            return new ModelTexture(texture, textureData.Sampler);
+        }
     }
 }

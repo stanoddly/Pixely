@@ -19,7 +19,7 @@ public class MaterialTests
         MaterialData material = builder.Read().Materials[0];
 
         Assert.That(material.BaseColorFactor, Is.EqualTo(new LinearColor(1, 1, 1, 1)));
-        Assert.That(material.BaseColorImage, Is.Null);
+        Assert.That(material.BaseColorTexture, Is.Null);
         Assert.That(material.AlphaMode, Is.EqualTo(AlphaMode.Opaque));
         Assert.That(material.AlphaCutoff, Is.EqualTo(0.5f));
         Assert.That(material.DoubleSided, Is.False);
@@ -62,12 +62,64 @@ public class MaterialTests
         ModelData data = builder.Read();
         MaterialData material = data.Materials[0];
 
-        Assert.That(material.BaseColorImage, Is.EqualTo(0));
+        Assert.That(material.BaseColorTexture!.Image, Is.EqualTo(0));
         Assert.That(data.Images[0].ToArray(), Is.EqualTo(ImageHeaders.Png(2, 2)));
-        Assert.That(material.BaseColorSampler.MagFilter, Is.EqualTo(TextureFilter.Nearest));
-        Assert.That(material.BaseColorSampler.MinFilter, Is.EqualTo(TextureFilter.Linear));
-        Assert.That(material.BaseColorSampler.AddressModeU, Is.EqualTo(SamplerAddressMode.ClampToEdge));
-        Assert.That(material.BaseColorSampler.AddressModeV, Is.EqualTo(SamplerAddressMode.MirroredRepeat));
+        Assert.That(material.BaseColorTexture!.Sampler.MagFilter, Is.EqualTo(TextureFilter.Nearest));
+        Assert.That(material.BaseColorTexture!.Sampler.MinFilter, Is.EqualTo(TextureFilter.Linear));
+        Assert.That(material.BaseColorTexture!.Sampler.AddressModeU, Is.EqualTo(SamplerAddressMode.ClampToEdge));
+        Assert.That(material.BaseColorTexture!.Sampler.AddressModeV, Is.EqualTo(SamplerAddressMode.MirroredRepeat));
+    }
+
+    [Test]
+    public void Read_NormalTexture_ReadsItsImageSamplerAndScale()
+    {
+        GlbBuilder builder = AddTexturedMaterial(sampler: null);
+        AddNormalTexture(builder, builder.AddBufferView(ImageHeaders.Png(4, 4)), new JsonObject { ["scale"] = 0.5 }, new JsonObject { ["magFilter"] = 9728 });
+
+        ModelData data = builder.Read();
+        MaterialData material = data.Materials[0];
+
+        Assert.That(data.Images[material.NormalTexture!.Image].ToArray(), Is.EqualTo(ImageHeaders.Png(4, 4)));
+        Assert.That(material.NormalTexture.Sampler.MagFilter, Is.EqualTo(TextureFilter.Nearest));
+        Assert.That(material.NormalScale, Is.EqualTo(0.5f));
+        Assert.That(material.BaseColorTexture!.Image, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void Read_NormalTextureWithoutScale_HasScaleOne()
+    {
+        GlbBuilder builder = AddTexturedMaterial(sampler: null);
+        AddNormalTexture(builder, bufferView: 0, new JsonObject());
+
+        Assert.That(builder.Read().Materials[0].NormalScale, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Read_NormalScaleTooLargeForAFloat_Throws()
+    {
+        GlbBuilder builder = AddTexturedMaterial(sampler: null);
+        AddNormalTexture(builder, bufferView: 0, new JsonObject { ["scale"] = JsonNode.Parse("1e999") });
+
+        Assert.Throws<InvalidDataException>(() => builder.Read());
+    }
+
+    [Test]
+    public void Read_NormalTextureWithUri_IsNotSupported()
+    {
+        GlbBuilder builder = AddTexturedMaterial(sampler: null);
+        AddNormalTexture(builder, bufferView: 0, new JsonObject());
+        builder.Json["images"]![1] = new JsonObject { ["uri"] = "normals.png" };
+
+        Assert.Throws<NotSupportedException>(() => builder.Read());
+    }
+
+    [Test]
+    public void Read_ImageUsedForColorAndNormals_CountsTwiceTowardTheLimit()
+    {
+        GlbBuilder builder = AddTexturedMaterial(sampler: null, ImageHeaders.Png(16384, 16384), "image/png");
+        AddNormalTexture(builder, bufferView: 0, new JsonObject());
+
+        Assert.Throws<InvalidDataException>(() => builder.Read());
     }
 
     [Test]
@@ -75,7 +127,7 @@ public class MaterialTests
     {
         GlbBuilder builder = AddTexturedMaterial(sampler: null);
 
-        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorTexture!.Sampler;
 
         Assert.That((sampler.MinFilter, sampler.MagFilter), Is.EqualTo((TextureFilter.Linear, TextureFilter.Linear)));
         Assert.That((sampler.AddressModeU, sampler.AddressModeV), Is.EqualTo((SamplerAddressMode.Repeat, SamplerAddressMode.Repeat)));
@@ -88,7 +140,7 @@ public class MaterialTests
     {
         GlbBuilder builder = AddTexturedMaterial(new JsonObject { ["magFilter"] = 9728 });
 
-        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorTexture!.Sampler;
 
         Assert.That((sampler.MinFilter, sampler.MagFilter, sampler.MipmapMode), Is.EqualTo((TextureFilter.Linear, TextureFilter.Nearest, SamplerMipmapMode.Linear)));
         Assert.That(sampler.MaxLod, Is.GreaterThanOrEqualTo(LastLevelOfTheLargestImage));
@@ -102,7 +154,7 @@ public class MaterialTests
     {
         GlbBuilder builder = AddTexturedMaterial(new JsonObject { ["minFilter"] = minFilter });
 
-        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorTexture!.Sampler;
 
         Assert.That((sampler.MinFilter, sampler.MipmapMode), Is.EqualTo((expectedMinFilter, expectedMipmapMode)));
         Assert.That(sampler.MaxLod, Is.GreaterThanOrEqualTo(LastLevelOfTheLargestImage));
@@ -116,7 +168,7 @@ public class MaterialTests
     {
         GlbBuilder builder = AddTexturedMaterial(new JsonObject { ["minFilter"] = minFilter });
 
-        SamplerConfig sampler = builder.Read().Materials[0].BaseColorSampler;
+        SamplerConfig sampler = builder.Read().Materials[0].BaseColorTexture!.Sampler;
 
         Assert.That((sampler.MinFilter, sampler.MipmapMode), Is.EqualTo((expected, SamplerMipmapMode.Nearest)));
         Assert.That(sampler.MaxLod, Is.GreaterThan(0f).And.LessThan(0.5f));
@@ -288,6 +340,19 @@ public class MaterialTests
         int image = builder.Add("images", new JsonObject { ["bufferView"] = bufferView, ["mimeType"] = mimeType });
         int texture = builder.Add("textures", new JsonObject { ["source"] = image });
         builder.Add("materials", new JsonObject { ["pbrMetallicRoughness"] = new JsonObject { ["baseColorTexture"] = new JsonObject { ["index"] = texture } } });
+    }
+
+    // Gives the first material a normal texture with an image on the buffer view.
+    private static void AddNormalTexture(GlbBuilder builder, int bufferView, JsonObject normalTexture, JsonObject? sampler = null)
+    {
+        JsonObject texture = new() { ["source"] = builder.Add("images", new JsonObject { ["bufferView"] = bufferView, ["mimeType"] = "image/png" }) };
+        if (sampler is not null)
+        {
+            texture["sampler"] = builder.Add("samplers", sampler);
+        }
+
+        normalTexture["index"] = builder.Add("textures", texture);
+        builder.Json["materials"]![0]!["normalTexture"] = normalTexture;
     }
 
     private static GlbBuilder AddTexturedMaterial(JsonObject? sampler, byte[]? image = null, string mimeType = "image/png")

@@ -19,8 +19,10 @@ internal sealed record ModelData(
 internal sealed record MeshData(string? Name, ImmutableArray<PrimitiveData> Primitives);
 
 // Exactly one of Indices16 and Indices32 is set. MaxJoint is -1 without a skin. Primitives that read the same accessors share arrays.
-internal sealed record PrimitiveData(PositionTextureNormalVertex[] Vertices, SkinVertex[]? Skin, ushort[]? Indices16, uint[]? Indices32, int? Material, int MaxJoint);
+internal sealed record PrimitiveData(PositionTextureNormalVertex[] Vertices, SkinVertex[]? Skin, TangentVertex[]? Tangents, ushort[]? Indices16, uint[]? Indices32, int? Material, int MaxJoint);
 
-// BaseColorImage indexes ModelData.Images, which holds the encoded bytes of every image a material uses. Images with the same buffer
-// view bytes compare equal.
-internal sealed record MaterialData(string? Name, LinearColor BaseColorFactor, int? BaseColorImage, SamplerConfig BaseColorSampler, AlphaMode AlphaMode, float AlphaCutoff, bool DoubleSided);
+internal sealed record MaterialData(string? Name, LinearColor BaseColorFactor, TextureData? BaseColorTexture, TextureData? NormalTexture, float NormalScale, AlphaMode AlphaMode, float AlphaCutoff, bool DoubleSided);
+
+// Image indexes ModelData.Images, which holds the encoded bytes of every image a material uses. Images with the same buffer view bytes
+// compare equal.
+internal sealed record TextureData(int Image, SamplerConfig Sampler);

@@ -34,7 +34,7 @@ public class CesiumManTests
         Assert.That(primitive.Skin, Has.Length.EqualTo(3273));
         Assert.That(primitive.Indices16, Has.Length.EqualTo(14016));
         Assert.That(primitive.MaxJoint, Is.LessThan(19));
-        Assert.That(_data.Materials[0].BaseColorImage, Is.EqualTo(0));
+        Assert.That(_data.Materials[0].BaseColorTexture!.Image, Is.EqualTo(0));
         Assert.That(_data.Materials[0].DoubleSided, Is.False);
     }
 
